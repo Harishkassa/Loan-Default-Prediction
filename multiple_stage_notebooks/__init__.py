@@ -37,6 +37,7 @@ from sklearn.ensemble import RandomForestClassifier
 
 import plotly.graph_objects as go
 from sklearn.metrics import precision_recall_curve
+from sklearn.model_selection import cross_val_score
 from sklearn.utils.class_weight import compute_class_weight
 
 from datetime import datetime, timezone
