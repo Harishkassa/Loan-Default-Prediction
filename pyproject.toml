@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "loan-default"
+version = "0.1.0"
+description = "Loan default prediction: XGBoost model, cleaning and feature steps, and a prediction API"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+
+# Core libraries needed to load the saved model and make predictions.
+# scikit-learn and xgboost are exact because the saved pickles were created with these versions.
+dependencies = [
+    "scikit-learn==1.7.0",
+    "xgboost==3.2.0",
+    "pandas>=2.3.3,<3",
+    "numpy>=2.5.5,<3",
+    "scipy>=1.18.1,<2",
+    "joblib>=1.6.0,<2",
+]
+
+[project.optional-dependencies]
+# Libraries used by the notebooks (training comparison, fairness, plots).
+notebooks = [
+    "catboost>=1.2.10,<2",
+    "fairlearn>=0.15.0,<1",
+    "shap>=0.54.1,<1",
+    "matplotlib>=3.11.2,<4",
+    "seaborn>=0.13.2,<1",
+    "plotly>=7.2.0,<8",
+    "ipykernel>=7.4.0,<8",
+]
+# Prediction service (not built yet).
+api = [
+    "fastapi>=0.168.1,<1",
+    "uvicorn[standard]>=0.57.0,<1",
+    "pydantic>=2.14.4,<3",
+]
+# PostgreSQL storage.
+database = [
+    "sqlalchemy>=2.1.10,<3",
+    "psycopg[binary]>=3.3.10,<4",
+    "python-dotenv>=1.2.4,<2",
+    "alembic>=1.20.1,<2",
+]
+# Testing.
+dev = [
+    "pytest>=9.2.0,<10",
+    "httpx>=0.29.0,<1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

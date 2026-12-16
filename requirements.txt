@@ -1,0 +1,75 @@
+# Fully pinned environment for the Loan Default Prediction project (notebooks 01 to 08 and the saved models).
+# Python 3.13 (your notebooks ran on 3.13.2).
+# scikit-learn 1.7.0 and xgboost 3.2.0 are the versions that created your saved model files
+# (read from final_model.pkl and the preprocessor pickles). Do not change them without retraining.
+# pandas is kept below 3 because notebook 05 breaks on pandas 3.x.
+# Verified on 2026-12-15: all notebook imports work, the saved models load with no version warning,
+# and final_model.pkl reproduces the held-out result (ROC-AUC 0.9411, 389 missed, 26 wrongly rejected, cost 155,258).
+# Works on Windows and Linux (platform-only packages carry markers; every pin has a Windows Python 3.13 wheel).
+# Setup:  python -m venv .venv  ->  activate  ->  pip install -r requirements.txt
+# The database libraries are pinned below; FastAPI, pytest and similar are listed in pyproject.toml extras and are not pinned here yet.
+alembic==1.20.1
+asttokens==3.0.2
+catboost==1.2.10
+cloudpickle==3.1.3
+comm==0.2.3
+contourpy==1.4.0
+cycler==0.12.1
+debugpy==1.8.22
+executing==2.3.0
+fairlearn==0.15.0
+fonttools==4.69.1
+graphviz==0.21
+ipykernel==7.4.0
+ipython==9.19.1
+ipython_pygments_lexers==1.2.0
+jedi==0.20.2
+joblib==1.6.0
+jupyter_client==8.10.0
+jupyter_core==5.9.1
+kiwisolver==1.5.1
+Mako==1.4.3
+MarkupSafe==3.0.4
+matplotlib-inline==0.2.2
+matplotlib==3.11.2
+narwhals==2.31.0
+nest-asyncio2==1.7.4
+numpy==2.5.5
+nvidia-nccl-cu12==2.32.7 ; sys_platform == "linux"
+packaging==26.4
+pandas==2.3.3
+parso==0.8.8
+pexpect==4.9.0
+pillow==13.0.0
+platformdirs==4.15.1
+plotly==7.2.0
+prompt_toolkit==3.0.53
+psutil==7.2.2
+psycopg-binary==3.3.10
+psycopg==3.3.10
+ptyprocess==0.7.0
+pure_eval==0.2.4
+Pygments==2.21.0
+pyparsing==3.3.3
+python-dateutil==4.0.0
+python-dotenv==1.2.4
+pytz==2026.6
+pyzmq==27.3.0
+scikit-learn==1.7.0
+scipy==1.18.1
+seaborn==0.13.2
+shap==0.54.1
+six==1.17.0
+slicer==0.0.8
+SQLAlchemy==2.1.10
+stack-data==0.6.3
+threadpoolctl==3.8.0
+tornado==6.6.2
+tqdm==4.70.1
+traitlets==5.16.1
+typing_extensions==4.16.0
+tzdata==2026.6
+wcwidth==0.9.6
+xgboost==3.2.0
+colorama==0.4.6 ; sys_platform == "win32"
+pywin32==312 ; sys_platform == "win32"
