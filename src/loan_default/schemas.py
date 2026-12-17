@@ -35,7 +35,9 @@ from loan_default.loan_rules import (
     first_possible_default,
     loan_limit,
     may_apply_again_at,
+    money_ready_at,
     offer_ends_at,
+    receive_before,
     review_reasons,
     team_loan_limit,
 )
@@ -144,6 +146,17 @@ class RegisterForm(BaseModel):
         return self
 
 
+class RegisterWithCode(RegisterForm):
+    code: str = Field(min_length=1, max_length=20, description="From the email.")
+
+
+class EmailCorrection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account: str = Field(min_length=1, max_length=254, description="Customer ID or present email.")
+    new_email: Email
+
+
 class ProfileEdit(BaseModel):
     """Only the fields that are sent are changed. Nothing can be made blank again."""
 
@@ -243,6 +256,8 @@ class ApplicationResponse(BaseModel):
     loan_start_date: date | None
     offer_ends_at: datetime | None = None  # only while the offer waits for an answer
     may_apply_again_at: datetime | None = None  # only after a rejection
+    money_ready_at: datetime | None = None  # these two only while the money is not received
+    receive_before: datetime | None = None
 
     @classmethod
     def from_application(cls, application: LoanApplication) -> "ApplicationResponse":
@@ -251,6 +266,9 @@ class ApplicationResponse(BaseModel):
             response.offer_ends_at = offer_ends_at(application.decided_at)
         elif application.status == "rejected":
             response.may_apply_again_at = may_apply_again_at(application.decided_at)
+        elif application.status == "accepted":
+            response.money_ready_at = money_ready_at(application.accepted_at)
+            response.receive_before = receive_before(application.accepted_at)
         return response
 
 

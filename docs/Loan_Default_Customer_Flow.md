@@ -11,7 +11,7 @@ Agreed with the user on 2026-12-16. **Where an older document disagrees, this on
 5. Past defaults give the loan limit. A larger request is cut to the limit.
 6. The model scores the cut amount. The result is an offer, a rejection or manual review.
 7. A full copy of the details used is saved with the application.
-8. The customer has 7 days to accept an offer. An accepted loan is running until it is repaid or defaulted.
+8. The customer has 7 days to accept an offer. The money is ready 2 days (48 hours) later; until they receive it they can still cancel. Receiving it starts the loan, which is running until it is repaid or defaulted.
 
 ## 2. Where each detail comes from
 
@@ -97,14 +97,16 @@ The rating comes from the CIBIL score in the same application (without one, from
 | Status | Meaning | Next |
 |---|---|---|
 | manual review | waiting for the team | offered or rejected |
-| offered | valid for 7 days | running (yes), declined (no) or expired (no answer) |
+| offered | valid for 7 days | accepted (yes), declined (no) or expired (no answer) |
+| accepted | the money is being prepared for 2 days, then waits 7 days for the customer | running (money received) or cancelled (by the customer, or not received in time) |
 | rejected | may apply again after 30 days | end |
-| declined, expired | may apply again at once | end |
-| running | loan accepted; that day is the loan start date | repaid or defaulted |
+| declined, expired, cancelled | may apply again at once | end |
+| running | money received; that day is the loan start date | repaid or defaulted |
 | repaid | fully paid | end |
 | defaulted | an instalment is more than 90 days late | stays a default, even after it is paid back |
 
-- One open application at a time: one in manual review or offered. A running loan also stops a new application (section 3.3).
+- **No real money moves:** the 2 days are counted by the app itself (`MONEY_READY_AFTER_DAYS` in `constants.py`). No bank is connected and no bank account number is asked for.
+- One open application at a time: one in manual review, offered or accepted. A running loan also stops a new application (section 3.3).
 - A phone number already registered cannot open a second account.
 
 ### 3.8 Who can do what
@@ -117,6 +119,8 @@ The rating comes from the CIBIL score in the same application (without one, from
 
 - **Login:** with the email or the customer ID, plus the password. A login lasts one hour. Login and registration each allow 5 tries a minute from one address; after that the answer is 429 with the seconds to wait.
 - **Forgot password:** a one-time code goes to the registered email and works for 10 minutes; a new one can be asked for after a minute. A reset ends all earlier logins. An unknown email gets the same answer, so nobody can find out who is registered (`password_reset.py`, `mail.py`).
+- **Email check:** registering first sends a one-time code to the email (10 minutes, a new one after a minute). The account is created only after the code is entered; until then only the email and the code's hash are kept (`email_codes.py`). An email that already has an account is told so by email, not on the page. After registering, the customer logs in themselves.
+- **Wrong email:** an admin can correct a customer's email, after making sure who is asking. The new address is not checked with a code, and the change is not recorded.
 - **Registering** needs age 21, the same as applying **[Proposed]**.
 - **The first admin** is created on the computer with `scripts/create_admin.py`.
 - **The team sees** the waiting reviews with the reason, the normal and largest amount, the rough score, and the customer's email and phone, so it can ask for papers such as a salary slip. It also sees running loans and unpaid defaults, with email and phone, so it can call about a late instalment.
@@ -143,6 +147,7 @@ Three supporting tables:
 |---|---|---|
 | `users` | email, phone, password hash, role (customer, team or admin), customer ID | login data stays away from loan data |
 | `password_resets` | the latest unused reset code of a user, as a hash | deleted when used |
+| `registration_codes` | the email and code hash of someone who is registering | deleted when used or expired |
 | `predictions` | score, decision, threshold, model version | predictions never mix with real outcomes |
 
 Dates, each stored only for new loans because the CSV has none:
@@ -151,7 +156,8 @@ Dates, each stored only for new loans because the CSV has none:
 |---|---|---|
 | `applied_at` | the customer applied | monthly drift report |
 | `decided_at` | offered or rejected | 7-day offer, 30-day wait after a rejection |
-| `loan_start_date` | the customer accepted the offer | instalments, 12-month retraining rule |
+| `accepted_at` | the customer accepted the offer | money ready after 2 days, cancelled 7 days after that |
+| `loan_start_date` | the customer received the money | instalments, 12-month retraining rule |
 | `outcome_date` | repaid or defaulted (in `loan_outcomes`) | when the loan ended |
 
 The planned end is not stored: it is `loan_start_date` plus the tenure.
@@ -190,7 +196,7 @@ Values are stored as received, not capped or filled in. The one exception is a w
 
 - CIBIL score and income are typed by the customer. That is fine for a demo; a real lender must verify both.
 - Before any cloud deployment: demo logins off, HTTPS on, email OTP decided, the try limit checked behind the cloud proxy (it counts per address, in the memory of one server process), and compliance approval for storing phone numbers and applicant data.
-- Forgot password works only after a mail account is in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`) (tried with a real Gmail account on 2026-12-17). The made-up demo emails can never receive a code.
+- Registering and forgot password work only after a mail account is in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`) (tried with a real Gmail account on 2026-12-17). The made-up demo emails can never receive a code.
 
 ## 8. Build order
 

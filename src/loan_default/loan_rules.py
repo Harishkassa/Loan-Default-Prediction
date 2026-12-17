@@ -16,7 +16,9 @@ from loan_default.constants import (
     MAX_APPLICANT_AGE,
     MIN_APPLICANT_AGE,
     MIN_WORK_START_AGE,
+    MONEY_READY_AFTER_DAYS,
     OFFER_VALID_DAYS,
+    RECEIVE_WITHIN_DAYS,
     REVIEW_FROM_INCOME,
     SMALLER_LOAN_PERCENTS,
     WAIT_AFTER_REJECTION_DAYS,
@@ -123,6 +125,15 @@ def offer_ends_at(decided_at: datetime) -> datetime:
 
 def offer_expired(now: datetime, decided_at: datetime) -> bool:
     return now >= offer_ends_at(decided_at)
+
+
+def money_ready_at(accepted_at: datetime) -> datetime:
+    """From this moment the customer can receive the money. It is exactly 48 hours."""
+    return accepted_at + timedelta(days=MONEY_READY_AFTER_DAYS)
+
+
+def receive_before(accepted_at: datetime) -> datetime:
+    return money_ready_at(accepted_at) + timedelta(days=RECEIVE_WITHIN_DAYS)
 
 
 def may_apply_again_at(rejected_at: datetime) -> datetime:

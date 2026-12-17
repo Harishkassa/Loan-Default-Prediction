@@ -54,6 +54,7 @@ def make_application():
             "cibil_score": 780, "internal_credit_rating": "B", "interest_rate": 11,
             "past_defaults": 0, "tenure_months": 12, "requested_amount": 15000,
             "offered_amount": 12500, "loan_percent_income": 0.25,
-            "applied_at": now, "decided_at": now, "loan_start_date": now.date(), **changes,
+            "applied_at": now, "decided_at": now, "accepted_at": now,
+            "loan_start_date": now.date(), **changes,
         })
     return make

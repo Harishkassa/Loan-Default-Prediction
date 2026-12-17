@@ -48,12 +48,18 @@ def test_old_tries_are_forgotten(client, clock):
     ("DELETE", "/me", 405), ("PATCH", "/me/profile", 422), ("POST", "/register", 409),
     ("GET", "/broken", 500),
 ])
-def test_every_error_has_the_same_shape(client, customer, new_customer, method, path, status):
+def test_every_error_has_the_same_shape(
+    client, customer, new_customer, mails, method, path, status
+):
     @client.app.get("/broken")
     def broken():
         raise RuntimeError("inside detail")
 
-    body = {"/register": new_customer, "/me/profile": {"income": 0},
+    # A phone that is already registered, with a correct code for another email.
+    other = {**new_customer, "email": "other@example.com"}
+    client.post("/register/code", json=other)
+    code = mails[-1][2].split("code is ")[1].split(".")[0]
+    body = {"/register": {**other, "code": code}, "/me/profile": {"income": 0},
             "/team-accounts": {"email": "x@example.com", "password": PASSWORD}}.get(path)
     quiet = TestClient(client.app, raise_server_exceptions=False)
     answer = quiet.request(method, path, json=body, headers={} if status == 401 else customer)

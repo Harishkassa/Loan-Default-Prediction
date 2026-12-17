@@ -38,10 +38,29 @@ def answer(
     session: DatabaseSession,
     now: Now,
 ) -> ApplicationResponse:
-    """Yes starts the loan today. After 7 days the status becomes expired instead."""
+    """Yes = accepted; the money is ready 2 days later. After 7 days the offer is expired."""
     _check_own(session, application_id, user.customer_id)
     application = applications.answer_offer(session, application_id, form.accept, now)
     return ApplicationResponse.from_application(application)
+
+
+@router.post("/{application_id}/receive")
+def receive(
+    application_id: ApplicationId, user: Customer, session: DatabaseSession, now: Now
+) -> ApplicationResponse:
+    """Take the money: the loan starts today. Too early is refused; too late = cancelled."""
+    _check_own(session, application_id, user.customer_id)
+    application = applications.receive_money(session, application_id, now)
+    return ApplicationResponse.from_application(application)
+
+
+@router.post("/{application_id}/cancel")
+def cancel(
+    application_id: ApplicationId, user: Customer, session: DatabaseSession
+) -> ApplicationResponse:
+    """Possible after accepting, until the money is received."""
+    _check_own(session, application_id, user.customer_id)
+    return ApplicationResponse.from_application(applications.cancel_loan(session, application_id))
 
 
 def _check_own(session: Session, application_id: int, customer_id: str) -> None:

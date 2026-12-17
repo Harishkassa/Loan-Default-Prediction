@@ -4,22 +4,16 @@ Nobody is told whether an email is registered: not by the answer, and not by how
 because the work happens after the answer is sent.
 """
 import logging
-import secrets
 import smtplib
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from loan_default.auth.passwords import hash_password, verify_password
+from loan_default.auth.passwords import hash_password
 from loan_default.database.tables import PasswordReset, User
-from loan_default.errors import InvalidInputError
+from loan_default.email_codes import WAIT_BETWEEN_CODES, check_code, code_text, make_code
 from loan_default.mail import SendMail
-
-CODE_VALID_FOR = timedelta(minutes=10)
-WAIT_BETWEEN_CODES = timedelta(minutes=1)
-CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # without look-alikes such as O and 0
-CODE_LENGTH = 8  # 850 billion codes, so guessing within ten minutes is hopeless
 
 _log = logging.getLogger(__name__)
 
@@ -34,8 +28,8 @@ def send_reset_code(engine: Engine, send_mail: SendMail, email: str, now: dateti
         send_mail(
             email,
             "Your password reset code",
-            f"Your code is {code[:4]}-{code[4:]}. It works once, for 10 minutes.\n\n"
-            "If you did not ask for it, ignore this email. Your password stays the same.\n"
+            code_text(code)
+            + "If you did not ask for it, ignore this email. Your password stays the same.\n"
             "Never share this code. Our team will not ask for it.\n",
         )
     except (OSError, smtplib.SMTPException) as error:
@@ -51,7 +45,7 @@ def new_code(session: Session, email: str, now: datetime) -> str | None:
     saved = session.get(PasswordReset, user.id)
     if saved is not None and now < saved.created_at + WAIT_BETWEEN_CODES:
         return None
-    code = "".join(secrets.choice(CODE_LETTERS) for _ in range(CODE_LENGTH))
+    code = make_code()
     session.merge(PasswordReset(user_id=user.id, code_hash=hash_password(code), created_at=now))
     session.flush()
     return code
@@ -67,13 +61,7 @@ def reset_password(
         .where(User.email == email)
         .with_for_update(of=PasswordReset)
     )
-    code = code.replace("-", "").replace(" ", "").upper()
-    if (
-        saved is None
-        or now >= saved.created_at + CODE_VALID_FOR
-        or not verify_password(code, saved.code_hash)
-    ):
-        raise InvalidInputError("Wrong or expired code", field="code")
+    check_code(code, saved and saved.code_hash, saved and saved.created_at, now)
     user = session.get(User, saved.user_id)
     user.password_hash, user.password_changed_at = hash_password(new_password), now
     session.delete(saved)

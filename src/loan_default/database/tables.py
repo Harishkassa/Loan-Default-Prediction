@@ -35,10 +35,11 @@ from loan_default.constants import (
 ROLES = ("customer", "team", "admin")
 SOURCES = ("app", "csv")  # csv = imported from the old dataset
 STATUSES = (
-    "manual_review", "offered", "rejected", "declined", "expired", "running", "repaid", "defaulted",
+    "manual_review", "offered", "rejected", "declined", "expired", "accepted", "cancelled",
+    "running", "repaid", "defaulted",
 )
 # A customer can have only one application in any of these.
-OPEN_STATUSES = ("manual_review", "offered", "running")
+OPEN_STATUSES = ("manual_review", "offered", "accepted", "running")
 OUTCOMES = ("repaid", "defaulted")
 
 # The old dataset takes CUST_000001 to CUST_032416.
@@ -149,6 +150,16 @@ class PasswordReset(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class RegistrationCode(Base):
+    """The latest unused code of someone who is registering. Deleted when used or expired."""
+
+    __tablename__ = "registration_codes"
+
+    email: Mapped[str] = mapped_column(String(254), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(255))  # never the code itself
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class LoanApplication(Base):
     """One application, with a copy of the details used, so later profile edits don't change it."""
 
@@ -179,7 +190,9 @@ class LoanApplication(Base):
     # Dates stay blank for old loans: the dataset has none.
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # The day the customer accepted the offer. Instalments and the 12-month retraining rule count
+    # The customer said yes to the offer. The money is ready two days later.
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The day the customer received the money. Instalments and the 12-month retraining rule count
     # from it; the end date is this plus tenure_months, so it is not stored.
     loan_start_date: Mapped[date | None]
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -213,7 +226,7 @@ class LoanApplication(Base):
             name="new_application_complete",
         ),
         CheckConstraint(
-            "source = 'csv' OR status NOT IN ('offered', 'running', 'repaid', 'defaulted')"
+            "source = 'csv' OR status NOT IN ('offered', 'accepted', 'running', 'repaid', 'defaulted')"
             " OR (offered_amount IS NOT NULL AND interest_rate IS NOT NULL)",
             name="offer_complete",
         ),
@@ -226,6 +239,7 @@ class LoanApplication(Base):
             " OR loan_start_date IS NOT NULL",
             name="loan_started",
         ),
+        CheckConstraint("status <> 'accepted' OR accepted_at IS NOT NULL", name="accepted"),
         _one_of("tenure_months", TENURES),
         _one_of("home_ownership", HOME_OWNERSHIP_VALUES),
         _one_of("loan_intent", LOAN_INTENT_VALUES),

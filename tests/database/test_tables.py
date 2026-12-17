@@ -33,7 +33,7 @@ def make_user(**changes):
 def test_all_tables(engine):
     assert set(inspect(engine).get_table_names()) - {"alembic_version"} == {
         "customer_profiles", "users", "loan_applications", "predictions", "loan_outcomes",
-        "password_resets",
+        "password_resets", "registration_codes",
     }
 
 
@@ -101,6 +101,8 @@ def test_application_needs_an_existing_customer(session, make_application):
     ({"offered_amount": None}, "offer_complete"),
     ({"interest_rate": None}, "offer_complete"),
     ({"status": "running", "loan_start_date": None}, "loan_started"),
+    ({"status": "accepted", "accepted_at": None}, "ck_loan_applications_accepted"),
+    ({"status": "accepted", "offered_amount": None}, "offer_complete"),
     ({"status": "rejected", "decided_at": None}, "ck_loan_applications_decided"),
     ({"status": "offered", "decided_at": None}, "ck_loan_applications_decided"),
     ({"status": "approved"}, "status"),

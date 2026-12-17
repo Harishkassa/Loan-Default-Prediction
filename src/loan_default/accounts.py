@@ -5,15 +5,15 @@ checked by the API. `now` must carry a time zone.
 """
 from datetime import date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from loan_default.auth.passwords import hash_password, verify_password
 from loan_default.constants import MAX_APPLICANT_AGE
 from loan_default.database.customers import latest_profile, lock_customer, save_next_version
-from loan_default.database.tables import CustomerProfile, User, new_customer_id
-from loan_default.errors import InvalidInputError, NotAllowedError
+from loan_default.database.tables import CustomerProfile, PasswordReset, User, new_customer_id
+from loan_default.errors import InvalidInputError, NotAllowedError, NotFoundError
 from loan_default.loan_rules import (
     applicant_age,
     check_employment,
@@ -26,13 +26,21 @@ from loan_default.schemas import ProfileEdit, RegisterForm
 _NOBODY = hash_password("nobody has this password")
 
 
-def register_customer(session: Session, form: RegisterForm, now: datetime) -> User:
-    """Save a new customer's details and login. They get the next free customer ID."""
+def check_registration(form: RegisterForm, now: datetime) -> None:
+    """The rules that need today's date. The form itself checks the rest."""
     today = day_in_india(now)
     check_employment(form.employment_length, applicant_age(today, form.date_of_birth))
     credit_history_years(
         today, form.date_of_birth, form.first_credit_year, form.never_had_credit
     )
+
+
+def register_customer(session: Session, form: RegisterForm, now: datetime) -> User:
+    """Save a new customer's details and login. They get the next free customer ID.
+
+    The caller has already checked that the email is theirs (email_codes.py).
+    """
+    check_registration(form, now)
     customer_id = new_customer_id(session)
     session.add(
         CustomerProfile(
@@ -60,12 +68,7 @@ def register_customer(session: Session, form: RegisterForm, now: datetime) -> Us
 
 def log_in(session: Session, name: str, password: str) -> User | None:
     """The user, or None. `name` is the email or, for customers, the customer ID."""
-    name = name.strip()
-    if "@" in name:
-        match = User.email == name.lower()
-    else:
-        match = User.customer_id == name.upper()
-    user = session.scalar(select(User).where(match))
+    user = session.scalar(select(User).where(_login_name(name)))
     correct = verify_password(password, user.password_hash if user else _NOBODY)
     return user if user and correct else None
 
@@ -99,6 +102,33 @@ def create_staff_account(session: Session, email: str, password: str, role: str)
 
 def _add_user(session: Session, password: str, **values) -> User:
     user = User(password_hash=hash_password(password), **values)
+    _save_user(session, user)
+    return user
+
+
+def correct_email(session: Session, account: str, new_email: str) -> User:
+    """Give a customer another email. `account` is their customer ID or the present email.
+
+    Only an admin may do this, after making sure who is asking: whoever owns the new address can
+    set a new password.
+    """
+    user = session.scalar(select(User).where(_login_name(account)).with_for_update())
+    if user is None or user.role != "customer":
+        raise NotFoundError("No customer has this ID or email")
+    # A reset code that went to the old address must not work any more.
+    session.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
+    user.email = new_email
+    _save_user(session, user)
+    return user
+
+
+def _login_name(name: str):
+    """Match an email or, for customers, a customer ID."""
+    name = name.strip()
+    return User.email == name.lower() if "@" in name else User.customer_id == name.upper()
+
+
+def _save_user(session: Session, user: User) -> None:
     try:
         with session.begin_nested():
             session.add(user)
@@ -107,7 +137,6 @@ def _add_user(session: Session, password: str, **values) -> User:
             # Does not say which one, so nobody can look up other people's details.
             raise NotAllowedError("This email or phone is already registered") from None
         raise
-    return user
 
 
 def _check_whole_profile(profile: CustomerProfile, changes: dict, today: date) -> None:

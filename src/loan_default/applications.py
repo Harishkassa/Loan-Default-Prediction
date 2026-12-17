@@ -26,6 +26,7 @@ from loan_default.database.tables import (
 )
 from loan_default.errors import InvalidInputError, NotAllowedError, NotFoundError
 from loan_default.loan_rules import (
+    INDIA,
     amounts_to_try,
     applicant_age,
     check_employment,
@@ -34,8 +35,10 @@ from loan_default.loan_rules import (
     first_possible_default,
     loan_limit,
     may_apply_again_at,
+    money_ready_at,
     offer_expired,
     rating_from_cibil,
+    receive_before,
     review_reasons,
     team_loan_limit,
 )
@@ -126,14 +129,45 @@ def apply_for_loan(
 def answer_offer(
     session: Session, application_id: int, accept: bool, now: datetime
 ) -> LoanApplication:
-    """The customer's yes or no. After 7 days the offer becomes expired instead: check the status."""
+    """The customer's yes or no. After 7 days the offer becomes expired instead: check the status.
+
+    A yes does not start the loan yet: see receive_money.
+    """
     application = _get(session, application_id, "offered")
     if offer_expired(now, application.decided_at):
         application.status = "expired"
     elif accept:
-        application.status, application.loan_start_date = "running", day_in_india(now)
+        application.status, application.accepted_at = "accepted", now
     else:
         application.status = "declined"
+    session.flush()
+    return application
+
+
+def receive_money(session: Session, application_id: int, now: datetime) -> LoanApplication:
+    """The customer's last yes: the loan starts today and can't be cancelled any more.
+
+    Possible from two days after accepting. If the customer waited too long, the loan becomes
+    cancelled instead: check the status.
+    """
+    application = _get(session, application_id, "accepted")
+    ready = money_ready_at(application.accepted_at)
+    if now < ready:
+        raise NotAllowedError(
+            f"The money is not ready yet. Come back on {ready.astimezone(INDIA):%d-%m-%Y at %H:%M}"
+        )
+    if now >= receive_before(application.accepted_at):
+        application.status = "cancelled"
+    else:
+        application.status, application.loan_start_date = "running", day_in_india(now)
+    session.flush()
+    return application
+
+
+def cancel_loan(session: Session, application_id: int) -> LoanApplication:
+    """The customer changed their mind before receiving the money. They may apply again at once."""
+    application = _get(session, application_id, "accepted")
+    application.status = "cancelled"
     session.flush()
     return application
 
@@ -153,17 +187,27 @@ def customer_applications(
 
 
 def expire_offers(session: Session, now: datetime, customer_id: str | None = None) -> int:
-    """Mark unanswered offers older than 7 days as expired. Returns how many."""
+    """Close what the customer left unanswered. Returns how many.
+
+    An offer becomes expired after 7 days; a loan whose money was not received in time becomes
+    cancelled.
+    """
     query = select(LoanApplication).where(
-        LoanApplication.status == "offered", LoanApplication.source == "app"
+        LoanApplication.status.in_(("offered", "accepted")), LoanApplication.source == "app"
     )
     if customer_id is not None:
         query = query.where(LoanApplication.customer_id == customer_id)
-    old = [a for a in session.scalars(query.with_for_update()) if offer_expired(now, a.decided_at)]
-    for application in old:
-        application.status = "expired"
+    closed = 0
+    for application in session.scalars(query.with_for_update()):
+        if application.status == "offered" and offer_expired(now, application.decided_at):
+            application.status = "expired"
+        elif application.status == "accepted" and now >= receive_before(application.accepted_at):
+            application.status = "cancelled"
+        else:
+            continue
+        closed += 1
     session.flush()
-    return len(old)
+    return closed
 
 
 def waiting_reviews(session: Session) -> list[tuple[LoanApplication, PredictionRecord, User]]:

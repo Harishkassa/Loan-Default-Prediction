@@ -38,7 +38,7 @@ def reset(client):
 def test_reset_changes_the_password_and_ends_old_logins(client, customer, ask, reset, log_in, mails, clock):
     clock.now += timedelta(seconds=5)
     code = ask("RAVI@example.com")
-    assert mails[0][0] == "ravi@example.com"
+    assert mails[-1][0] == "ravi@example.com"
     assert client.get("/me", headers=customer).status_code == 200  # asking alone changes nothing
     assert reset(code.lower().replace("-", " ")).status_code == 200
 
@@ -78,8 +78,8 @@ def test_unknown_email_gets_the_same_answer(client, customer, ask, reset):
     assert wrong[0].status_code == 422 and wrong[0].json() == wrong[1].json()
 
 
-def test_code_of_one_account_does_not_open_another(client, customer, new_customer, ask, reset):
-    client.post("/register", json={**new_customer, "email": "sita@example.com", "phone": "9876543211"})
+def test_code_of_one_account_does_not_open_another(client, customer, new_customer, ask, reset, register):
+    register({**new_customer, "email": "sita@example.com", "phone": "9876543211"})
     assert reset(ask("sita@example.com"), email="ravi@example.com").status_code == 422
 
 

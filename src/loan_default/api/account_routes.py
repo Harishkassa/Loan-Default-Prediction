@@ -1,5 +1,7 @@
 """Register, log in, reset a password, see and edit the own profile, and create team accounts. Thin
 routes only."""
+import logging
+import smtplib
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
@@ -10,27 +12,53 @@ from loan_default.api.deps import Admin, AnyUser, Customer, DatabaseSession, Now
 from loan_default.api.rate_limit import limit_tries
 from loan_default.auth.tokens import create_token
 from loan_default.database.customers import latest_profile
+from loan_default.email_codes import send_registration_code, use_registration_code
 from loan_default.password_reset import reset_password, send_reset_code
 from loan_default.schemas import (
     AccountResponse,
+    EmailCorrection,
     ForgotPasswordForm,
     MessageResponse,
     ProfileEdit,
     ProfileResponse,
     RegisterForm,
+    RegisterWithCode,
     ResetPasswordForm,
     TeamAccountForm,
     TokenResponse,
 )
 
 router = APIRouter()
+_log = logging.getLogger(__name__)
+
+
+@router.post(
+    "/register/code", status_code=202, tags=["customer"], dependencies=[Depends(limit_tries)]
+)
+def send_code_to_register(
+    request: Request, form: RegisterForm, session: DatabaseSession, now: Now
+) -> MessageResponse:
+    """Step 1: check the form and email a code. Nothing from the form is saved yet."""
+    accounts.check_registration(form, now)
+    send_mail = request.app.state.send_mail
+    if send_mail is None:
+        raise HTTPException(503, "Registration is not available right now")
+    try:
+        send_registration_code(session, send_mail, form.email, now)
+    except (OSError, smtplib.SMTPException) as error:
+        _log.error("The registration email could not be sent: %s", type(error).__name__)
+        raise HTTPException(
+            503, "We could not send the email. Please check the address, or try again later"
+        ) from None
+    return MessageResponse(message="We sent a code to your email")
 
 
 @router.post(
     "/register", status_code=201, tags=["customer"], dependencies=[Depends(limit_tries)]
 )
-def register(form: RegisterForm, session: DatabaseSession, now: Now) -> AccountResponse:
-    """A new customer. The answer has their customer ID."""
+def register(form: RegisterWithCode, session: DatabaseSession, now: Now) -> AccountResponse:
+    """Step 2: the same form with the code. The answer has the new customer ID."""
+    use_registration_code(session, form.email, form.code, now)
     return AccountResponse.model_validate(accounts.register_customer(session, form, now))
 
 
@@ -101,3 +129,13 @@ def create_team_account(
         session, form.email, form.password.get_secret_value(), "team"
     )
     return AccountResponse.model_validate(user)
+
+
+@router.post("/email-corrections", tags=["admin"])
+def correct_customer_email(
+    form: EmailCorrection, admin: Admin, session: DatabaseSession
+) -> AccountResponse:
+    """For a customer whose email is wrong. Make sure who is asking before using this."""
+    return AccountResponse.model_validate(
+        accounts.correct_email(session, form.account, form.new_email)
+    )

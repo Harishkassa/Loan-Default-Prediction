@@ -22,7 +22,7 @@ def days_between(earlier, later):
     return (datetime.fromisoformat(later) - datetime.fromisoformat(earlier)).days
 
 
-def test_apply_and_accept(client, customer):
+def test_apply_accept_and_receive_the_money(client, customer, clock):
     answer = client.post("/applications", json=LOAN, headers=customer)
     assert answer.status_code == 201
     loan = answer.json()
@@ -32,13 +32,47 @@ def test_apply_and_accept(client, customer):
     assert not {"score", "threshold", "recommendation", "past_defaults"} & set(loan)
 
     url = f"/applications/{loan['id']}/answer"
-    started = client.post(url, json={"accept": True}, headers=customer).json()
-    assert (started["status"], started["offer_ends_at"]) == ("running", None)
+    accepted = client.post(url, json={"accept": True}, headers=customer).json()
+    assert (accepted["status"], accepted["offer_ends_at"], accepted["loan_start_date"]) == ("accepted", None, None)
+    assert days_between(accepted["money_ready_at"], accepted["receive_before"]) == 7
+    assert client.post(url, json={"accept": False}, headers=customer).status_code == 409
+    assert client.post("/applications", json=LOAN, headers=customer).status_code == 409
+
+    receive = f"/applications/{loan['id']}/receive"
+    clock.now += timedelta(days=2, seconds=-1)
+    early = client.post(receive, headers=customer)
+    assert early.status_code == 409 and "not ready yet" in early.json()["detail"][0]["message"]
+    clock.now += timedelta(seconds=1)
+    started = client.post(receive, headers=customer).json()
+    assert (started["status"], started["money_ready_at"]) == ("running", None)
     assert started["loan_start_date"] is not None
     assert client.get("/applications", headers=customer).json() == [started]
-    assert client.post(url, json={"accept": False}, headers=customer).status_code == 409
+    assert client.post(receive, headers=customer).status_code == 409
+    assert client.post(f"/applications/{loan['id']}/cancel", headers=customer).status_code == 409
     again = client.post("/applications", json=LOAN, headers=customer)
     assert (again.status_code, again.json()["detail"][0]["message"]) == (409, "Please repay your current loan first")
+
+
+@pytest.mark.parametrize("days", [0, 2])  # before and after the money is ready
+def test_cancel_before_receiving_the_money(client, customer, clock, days):
+    url = f"/applications/{client.post('/applications', json=LOAN, headers=customer).json()['id']}"
+    assert client.post(f"{url}/cancel", headers=customer).status_code == 409  # nothing accepted yet
+    client.post(f"{url}/answer", json={"accept": True}, headers=customer)
+    clock.now += timedelta(days=days)
+    cancelled = client.post(f"{url}/cancel", headers=customer).json()
+    assert (cancelled["status"], cancelled["loan_start_date"]) == ("cancelled", None)
+    clock.now += timedelta(days=3)
+    assert client.post(f"{url}/receive", headers=customer).status_code == 409
+    assert client.post("/applications", json=LOAN, headers=customer).status_code == 201  # no wait
+
+
+def test_money_not_received_in_time_cancels_the_loan(client, customer, clock):
+    url = f"/applications/{client.post('/applications', json=LOAN, headers=customer).json()['id']}"
+    client.post(f"{url}/answer", json={"accept": True}, headers=customer)
+    clock.now += timedelta(days=9)
+    late = client.post(f"{url}/receive", headers=customer)
+    assert (late.status_code, late.json()["status"]) == (200, "cancelled")
+    assert client.get("/applications", headers=customer).json()[0]["status"] == "cancelled"
 
 
 def test_rejected_customer_sees_when_to_come_back(client, customer, model):
@@ -73,15 +107,17 @@ def test_list_expires_old_offers_and_is_newest_first(client, customer, clock):
     assert [a["id"] for a in listed] == [second, first]
 
 
-def test_other_customers_loan_looks_like_it_does_not_exist(client, customer, new_customer, log_in):
+def test_other_customers_loan_looks_like_it_does_not_exist(client, customer, new_customer, log_in, register):
     loan = client.post("/applications", json=LOAN, headers=customer).json()
-    client.post("/register", json={**new_customer, "email": "sita@example.com", "phone": "9876543211"})
+    register({**new_customer, "email": "sita@example.com", "phone": "9876543211"})
     sita = log_in("sita@example.com")
     assert client.get("/applications", headers=sita).json() == []
     answers = [client.post(f"/applications/{number}/answer", json={"accept": True}, headers=sita)
                for number in (loan["id"], loan["id"] + 1000)]
     assert [a.status_code for a in answers] == [404, 404]
     assert answers[0].json() == answers[1].json()
+    for step in ("receive", "cancel"):
+        assert client.post(f"/applications/{loan['id']}/{step}", headers=sita).status_code == 404
     assert client.get("/applications", headers=customer).json()[0]["status"] == "offered"
 
 

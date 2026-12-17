@@ -24,8 +24,8 @@ def count(engine, table):
         return session.scalar(select(func.count()).select_from(table))
 
 
-def test_register_and_log_in_with_email_or_customer_id(client, new_customer, log_in):
-    answer = client.post("/register", json=new_customer)
+def test_register_and_log_in_with_email_or_customer_id(client, new_customer, log_in, register):
+    answer = register(new_customer)
     assert answer.status_code == 201
     account = answer.json()
     assert account["customer_id"].startswith("CUST_")
@@ -37,20 +37,16 @@ def test_register_and_log_in_with_email_or_customer_id(client, new_customer, log
         assert client.get("/me", headers=log_in(name)).json() == account
 
 
-def test_password_is_saved_only_as_a_hash(client, api_engine, new_customer):
-    client.post("/register", json=new_customer)
+def test_password_is_saved_only_as_a_hash(client, api_engine, new_customer, register):
+    register(new_customer)
     with Session(api_engine) as session:
         saved = session.scalars(select(User)).one().password_hash
     assert saved.startswith("$argon2id$") and PASSWORD not in saved
 
 
-@pytest.mark.parametrize("changes", [
-    {"phone": "9876500000"}, {"email": "other@example.com"},
-    {"email": "other@example.com", "phone": "09876543210"},
-])
-def test_same_email_or_phone_cannot_register_again(client, api_engine, new_customer, changes):
-    client.post("/register", json=new_customer)
-    answer = client.post("/register", json={**new_customer, **changes})
+def test_same_phone_cannot_register_again(api_engine, new_customer, register):
+    register(new_customer)
+    answer = register({**new_customer, "email": "other@example.com", "phone": "09876543210"})
     assert answer.status_code == 409
     assert count(api_engine, User) == count(api_engine, CustomerProfile) == 1  # nothing half-saved
 
@@ -65,14 +61,14 @@ def test_same_email_or_phone_cannot_register_again(client, api_engine, new_custo
     ({"defaulted_before": None}, "defaulted_before"),
 ])
 def test_wrong_registration_is_refused(client, api_engine, new_customer, changes, wrong):
-    answer = client.post("/register", json={**new_customer, **changes})
+    answer = client.post("/register/code", json={**new_customer, **changes})
     assert answer.status_code == 422
     assert field(answer) == wrong
     assert count(api_engine, User) == 0
 
 
 def test_errors_never_repeat_what_was_typed(client, new_customer):
-    answer = client.post("/register", json={**new_customer, "password": "secret1"})
+    answer = client.post("/register/code", json={**new_customer, "password": "secret1"})
     assert answer.status_code == 422 and "secret1" not in answer.text
 
 
@@ -106,8 +102,8 @@ def test_bad_tokens_are_refused(client, customer, api_engine):
     assert client.get("/me").status_code == 401
 
 
-def test_profile_shows_only_the_own_details(client, customer, new_customer, log_in):
-    client.post("/register", json={**new_customer, "email": "sita@example.com",
+def test_profile_shows_only_the_own_details(client, customer, new_customer, log_in, register):
+    register({**new_customer, "email": "sita@example.com",
                                    "phone": "9876543211", "income": 90000})
     assert client.get("/me/profile", headers=customer).json()["income"] == 50000
     assert client.get("/me/profile", headers=log_in("sita@example.com")).json()["income"] == 90000
@@ -192,7 +188,8 @@ def test_every_route_needs_a_login_except_these(client):
             if "security" not in route:
                 open_routes.add(f"{method} {path}")
     assert open_routes == {"post /register", "post /login", "get /health",
-                           "post /forgot-password", "post /reset-password"}
+                           "post /forgot-password", "post /reset-password",
+                           "post /register/code"}
 
 
 def test_short_secret_stops_the_start(api_engine):

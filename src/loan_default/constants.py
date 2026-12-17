@@ -59,6 +59,8 @@ HIGHER_LIMIT_PERCENT = 35
 HIGHER_LIMIT_FROM_CIBIL = 750
 
 OFFER_VALID_DAYS = 7
+MONEY_READY_AFTER_DAYS = 2  # from accepting the offer; until then the customer can only cancel
+RECEIVE_WITHIN_DAYS = 7  # from the money being ready; after that the loan is cancelled
 WAIT_AFTER_REJECTION_DAYS = 30
 DEFAULT_AFTER_DAYS_LATE = 90  # a default is MORE than this many days late
 

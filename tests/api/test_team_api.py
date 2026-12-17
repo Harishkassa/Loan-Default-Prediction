@@ -26,10 +26,10 @@ def apply(client, customer):
 
 
 @pytest.fixture
-def running_loan(client, customer, apply):
-    """A loan the customer has just accepted."""
+def running_loan(customer, apply, take_loan):
+    """A loan whose money the customer has just received."""
     number = apply()
-    client.post(f"/applications/{number}/answer", json={"accept": True}, headers=customer)
+    take_loan(number, customer)
     return number
 
 
@@ -57,7 +57,9 @@ def test_high_income_review_shows_the_higher_limit(client, apply, team):
     assert (review["normal_amount"], review["largest_amount"]) == (250000, 350000)
 
 
-def test_approve_and_the_customer_accepts(client, customer, apply, team, api_engine):
+def test_approve_and_the_customer_takes_the_loan(
+    client, customer, apply, team, api_engine, take_loan
+):
     number = apply(**NO_SCORE)
     answer = client.post(f"/reviews/{number}", json={"approve": True}, headers=team)
     assert answer.status_code == 200
@@ -70,8 +72,7 @@ def test_approve_and_the_customer_accepts(client, customer, apply, team, api_eng
         assert session.get(LoanApplication, number).reviewed_by == reviewer
     # A second reviewer clicking a little later cannot change the decision.
     assert client.post(f"/reviews/{number}", json={"approve": False}, headers=team).status_code == 409
-    accepted = client.post(f"/applications/{number}/answer", json={"accept": True}, headers=customer)
-    assert accepted.json()["status"] == "running"
+    assert take_loan(number, customer)["status"] == "running"
 
 
 def test_approve_with_rating_and_amount(client, apply, team):

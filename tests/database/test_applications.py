@@ -72,10 +72,16 @@ def apply(session):
     return run
 
 
+def take_loan(session, loan, day):
+    """Accept in time to receive the money on `day`."""
+    steps.answer_offer(session, loan.id, True, day - timedelta(days=2))
+    steps.receive_money(session, loan.id, day)
+
+
 def default_on(session, apply, reviewer, start, repaid_on=None):
     """One loan in our own system that was accepted and then defaulted."""
     loan = apply(now=start)
-    steps.answer_offer(session, loan.id, True, start)
+    take_loan(session, loan, start)
     late = start + timedelta(days=130)
     steps.record_outcome(session, loan.id, "defaulted", late.date(), reviewer, late)
     if repaid_on:
@@ -157,7 +163,10 @@ def test_running_loan_blocks_until_repaid(session, customer, apply, reviewer):
     loan = apply()
     with pytest.raises(NotAllowedError, match="open application"):
         apply()
-    steps.answer_offer(session, loan.id, True, NOW)
+    steps.answer_offer(session, loan.id, True, NOW - timedelta(days=2))
+    with pytest.raises(NotAllowedError, match="open application"):
+        apply()
+    steps.receive_money(session, loan.id, NOW)
     assert (loan.status, loan.loan_start_date) == ("running", date(2027, 1, 1))
     with pytest.raises(NotAllowedError, match="current loan first"):
         apply(now=NOW + timedelta(days=100))
@@ -180,6 +189,16 @@ def test_no_wait_after_declined_or_expired(session, customer, apply):
     second = apply()
     third = apply(now=NOW + timedelta(days=7))  # the second offer has run out by now
     assert (second.status, third.status) == ("expired", "offered")
+
+
+def test_money_not_received_is_cancelled_after_nine_days(session, customer, apply):
+    customer()
+    loan = apply()
+    steps.answer_offer(session, loan.id, True, NOW + timedelta(days=6))
+    # The 7 days of the offer no longer count.
+    assert steps.expire_offers(session, NOW + timedelta(days=15, seconds=-1)) == 0
+    assert steps.expire_offers(session, NOW + timedelta(days=15)) == 1
+    assert (loan.status, loan.loan_start_date) == ("cancelled", None)
 
 
 def test_late_yes_expires_the_offer(session, customer, apply):
@@ -273,7 +292,7 @@ def test_same_details_do_not_make_a_new_version(customer, apply):
 def test_outcome_dates_are_checked(session, customer, apply, reviewer):
     customer()
     loan = apply()
-    steps.answer_offer(session, loan.id, True, NOW)
+    take_loan(session, loan, NOW)
     late = NOW + timedelta(days=200)
     for outcome, day in [("defaulted", date(2027, 5, 2)), ("repaid", date(2026, 12, 31)),
                          ("repaid", late.date() + timedelta(days=1))]:

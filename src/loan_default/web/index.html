@@ -3,20 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loan application</title>
+  <title>Loan Portal</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
   <header>
-    <strong>Loan application</strong>
-    <nav id="tabs" aria-label="Pages"></nav>
-    <div id="account"></div>
+    <div class="bar">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 4l9 6M4 10h16M6 10v8M10 10v8M14 10v8M18 10v8M3 20h18"/></svg>
+        Loan Portal
+      </div>
+      <div id="account"></div>
+    </div>
   </header>
-  <p id="notice" role="status" hidden></p>
+  <nav aria-label="Pages"><div id="tabs"></div></nav>
+  <div class="notice-box" role="status"><p id="notice" hidden></p></div>
   <main id="main"><p>Loading…</p></main>
-  <dialog id="confirm">
+  <footer>Never share your password or email code with anyone. We will not ask for them.</footer>
+  <dialog id="confirm" aria-labelledby="question">
     <p id="question"></p>
     <form method="dialog">
       <button value="no" class="plain">Go back</button>
