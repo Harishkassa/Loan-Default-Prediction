@@ -41,7 +41,7 @@ def age_on(day: date, date_of_birth: date) -> int:
 def applicant_age(day: date, date_of_birth: date | None) -> int:
     """The age to use, or InvalidInputError if the customer cannot apply with it."""
     if date_of_birth is None:
-        raise InvalidInputError("Date of birth bharna zaroori hai", field="date_of_birth")
+        raise InvalidInputError("Please enter your date of birth", field="date_of_birth")
     age = age_on(day, date_of_birth)
     if not MIN_APPLICANT_AGE <= age <= MAX_APPLICANT_AGE:
         raise InvalidInputError(

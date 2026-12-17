@@ -38,7 +38,7 @@ def test_apply_and_accept(client, customer):
     assert client.get("/applications", headers=customer).json() == [started]
     assert client.post(url, json={"accept": False}, headers=customer).status_code == 409
     again = client.post("/applications", json=LOAN, headers=customer)
-    assert (again.status_code, again.json()["detail"][0]["message"]) == (409, "Pehle purana loan chukao")
+    assert (again.status_code, again.json()["detail"][0]["message"]) == (409, "Please repay your current loan first")
 
 
 def test_rejected_customer_sees_when_to_come_back(client, customer, model):

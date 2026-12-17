@@ -92,7 +92,7 @@ def test_bad_tokens_are_refused(client, customer, api_engine):
     with Session(api_engine) as session:
         user_id = session.scalars(select(User.id)).one()
     good = create_token(user_id, SECRET, now)
-    assert read_token(good, SECRET) == user_id
+    assert read_token(good, SECRET) == (user_id, now.replace(microsecond=0))
     bad = [
         create_token(user_id, SECRET, now - timedelta(hours=1, seconds=1)),  # expired
         create_token(user_id, "x" * 32, now),  # signed by someone else
@@ -185,13 +185,14 @@ def test_changed_role_works_at_once(client, staff, api_engine):
     assert answer.status_code == 403
 
 
-def test_every_route_needs_a_login_except_three(client):
+def test_every_route_needs_a_login_except_these(client):
     open_routes = set()
     for path, methods in client.get("/openapi.json").json()["paths"].items():
         for method, route in methods.items():
             if "security" not in route:
                 open_routes.add(f"{method} {path}")
-    assert open_routes == {"post /register", "post /login", "get /health"}
+    assert open_routes == {"post /register", "post /login", "get /health",
+                           "post /forgot-password", "post /reset-password"}
 
 
 def test_short_secret_stops_the_start(api_engine):

@@ -15,7 +15,11 @@ const STATUSES = {
   running: ["Running", "good"], repaid: ["Repaid", "good"], defaulted: ["Defaulted", "bad"],
 };
 const TABS = {
-  nobody: { login: ["Log in", loginPage], register: ["Register", registerPage] },
+  // A third value keeps a page out of the menu.
+  nobody: {
+    login: ["Log in", loginPage], register: ["Register", registerPage],
+    forgot: ["Forgot password", forgotPage, true], reset: ["Set a new password", resetPage, true],
+  },
   customer: { apply: ["Apply", applyPage], loans: ["My loans", loansPage], details: ["My details", detailsPage] },
   team: { reviews: ["Reviews", reviewsPage], open: ["Running loans", openLoansPage] },
   admin: { accounts: ["Team accounts", teamAccountPage] },
@@ -25,6 +29,7 @@ const byId = (id) => document.getElementById(id);
 let token = sessionStorage.getItem("token"); // gone when the browser tab is closed
 let user = null;
 let latestShow = 0;
+let resetEmail = ""; // kept between asking for a code and using it
 
 // --- Small helpers -----------------------------------------------------------
 
@@ -83,10 +88,12 @@ function confirmFirst(question, yes) {
   const dialog = byId("confirm");
   byId("question").textContent = question;
   byId("confirm-yes").textContent = yes;
-  dialog.returnValue = "no"; // also the answer if it is closed with Escape
   dialog.showModal();
-  return new Promise((resolve) =>
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once: true }));
+  // Not the "close" event: in a background tab it can come much later.
+  return new Promise((resolve) => {
+    dialog.querySelector("form").onsubmit = (event) => resolve(event.submitter?.value === "yes");
+    dialog.oncancel = () => resolve(false); // Escape
+  });
 }
 
 // --- Forms -------------------------------------------------------------------
@@ -189,7 +196,7 @@ async function show(name, notice = null) {
   const label = byId("notice");
   label.hidden = !notice;
   label.textContent = notice ?? "";
-  byId("tabs").replaceChildren(...Object.entries(tabs).map(([key, [text]]) =>
+  byId("tabs").replaceChildren(...Object.entries(tabs).filter(([, [, , hidden]]) => !hidden).map(([key, [text]]) =>
     el("button", { type: "button", "aria-current": key === name && "page", onclick: () => show(key) }, text)));
   byId("account").replaceChildren(...(user
     ? [user.customer_id ?? user.email, el("button", { type: "button", class: "plain", onclick: () => logOut() }, "Log out")]
@@ -229,14 +236,43 @@ function loginPage() {
   return [el("div", { class: "card" }, makeForm([
     field("Email or customer ID", "name", { autocomplete: "username" }),
     field("Password", "password", { type: "password", autocomplete: "current-password" }),
-  ], [["Log in", (values) => logIn(values.name, values.password)]]))];
+  ], [["Log in", (values) => logIn(values.name, values.password)]]),
+  el("p", {}, el("button", { type: "button", class: "plain", onclick: () => show("forgot") }, "Forgot password?")))];
+}
+
+function forgotPage() {
+  return [el("div", { class: "card" },
+    el("p", {}, "We will email you a code to set a new password."),
+    makeForm([field("Your registered email", "email", { type: "email", autocomplete: "email" })], [
+      ["Send the code", async (values) => {
+        await api("POST", "/forgot-password", values);
+        resetEmail = values.email;
+        await show("reset", "If this email is registered, a code is on its way. It works for 10 minutes.");
+      }],
+      ["Back", () => show("login"), true],
+    ]))];
+}
+
+function resetPage() {
+  return [el("div", { class: "card" }, makeForm([
+    field("Your registered email", "email", { type: "email", autocomplete: "username", value: resetEmail || null }),
+    field("Code from the email", "code", { autocomplete: "one-time-code" }, "Like ABCD-2345"),
+    field("New password", "new_password", { type: "password", minlength: 8, maxlength: 128, autocomplete: "new-password" }, "At least 8 characters"),
+  ], [
+    ["Change password", async (values) => {
+      await api("POST", "/reset-password", values);
+      resetEmail = "";
+      await show("login", "Your password is changed. Please log in.");
+    }],
+    ["Send a new code", () => show("forgot"), true],
+  ]))];
 }
 
 function creditField(year = null, never = false) {
   return fieldOrNone(
     field("Year of your first loan or credit card", "first_credit_year",
       { type: "number", min: 1900, max: todayInIndia().slice(0, 4), value: year }),
-    "never_had_credit", "Kabhi nahi liya (never had one)", never);
+    "never_had_credit", "I never had a loan or a credit card", never);
 }
 
 function registerPage() {
@@ -268,7 +304,7 @@ async function applyPage() {
     el("button", { type: "button", onclick: () => show(tab) }, button))];
 
   const open = loans.find((loan) => ["manual_review", "offered", "running"].includes(loan.status));
-  if (open?.status === "running") return message("Pehle purana loan chukao. You can have one loan at a time.", "See my loans", "loans");
+  if (open?.status === "running") return message("Please repay your current loan first. You can have one loan at a time.", "See my loans", "loans");
   if (open?.status === "offered") return message("You have an offer waiting for your answer.", "See the offer", "loans");
   if (open) return message("Our team is still checking your last application.", "See my loans", "loans");
   const wait = loans.find((loan) => loan.may_apply_again_at && new Date(loan.may_apply_again_at) > new Date());
@@ -281,7 +317,7 @@ async function applyPage() {
     field("What is it for?", "loan_intent", { options: PURPOSES }),
     field("Pay back in", "tenure_months", { options: TENURES }, "One instalment every month"),
     fieldOrNone(field("CIBIL score", "cibil_score", { type: "number", min: 300, max: 900 }, "300 to 900"),
-      "no_cibil_score", "Mere paas CIBIL score nahi hai (I have none)"),
+      "no_cibil_score", "I don't have a CIBIL score"),
     el("p", {}, "Please check that these are still correct:"),
     field("Yearly income (₹)", "income", { type: "number", min: 1, step: "0.01", value: profile.income }),
     field("Years in a job", "employment_length",
@@ -434,7 +470,8 @@ function openLoanCard(loan) {
   return el("div", { class: "card" },
     el("div", { class: "card-top" }, el("h2", {}, `${loan.customer_id}: ${money(loan.offered_amount)}`),
       el("span", { class: `status ${STATUSES[loan.status][1]}` }, unpaid ? "Default, not paid back" : "Running")),
-    details([["Started", day(loan.loan_start_date)], ["Planned end", day(loan.planned_end_date)],
+    details([["Email", loan.email], ["Mobile number", loan.phone],
+      ["Started", day(loan.loan_start_date)], ["Planned end", day(loan.planned_end_date)],
       ["Interest", `${loan.interest_rate}% a year`]]),
     form);
 }

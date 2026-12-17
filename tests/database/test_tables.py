@@ -30,9 +30,10 @@ def make_user(**changes):
                    "role": "customer", "customer_id": "CUST_032417", **changes})
 
 
-def test_five_tables(engine):
+def test_all_tables(engine):
     assert set(inspect(engine).get_table_names()) - {"alembic_version"} == {
         "customer_profiles", "users", "loan_applications", "predictions", "loan_outcomes",
+        "password_resets",
     }
 
 

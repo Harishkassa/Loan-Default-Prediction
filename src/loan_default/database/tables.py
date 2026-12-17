@@ -1,4 +1,4 @@
-"""The five tables. Rules and reasons: docs/Loan_Default_Customer_Flow.md, sections 3 and 4.
+"""The tables. Rules and reasons: docs/Loan_Default_Customer_Flow.md, sections 3 and 4.
 
 The database refuses values that can never be right (a second open loan, an unknown status).
 Rules that need a calculation, such as the loan limit, belong to the loan rules (step 8).
@@ -126,6 +126,8 @@ class User(Base):
     # No foreign key: customer_profiles has several rows per customer.
     customer_id: Mapped[str | None] = mapped_column(String(20), unique=True)
     created_at: Mapped[datetime] = _now()
+    # Logins from before this moment no longer work. Blank = never reset.
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint("email = lower(email)", name="email_lowercase"),
@@ -133,6 +135,18 @@ class User(Base):
         CheckConstraint("role <> 'customer' OR phone IS NOT NULL", name="customer_phone"),
         _one_of("role", ROLES),
     )
+
+
+class PasswordReset(Base):
+    """The latest unused reset code of a user. It is deleted when it is used."""
+
+    __tablename__ = "password_resets"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), primary_key=True, autoincrement=False
+    )
+    code_hash: Mapped[str] = mapped_column(String(255))  # never the code itself
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class LoanApplication(Base):
@@ -153,7 +167,7 @@ class LoanApplication(Base):
     employment_length: Mapped[float | None] = mapped_column(Numeric(4, 1, asdecimal=False))
     loan_intent: Mapped[str] = mapped_column(String(30))
     credit_history_length: Mapped[int]
-    cibil_score: Mapped[int | None]  # blank = "Mere paas CIBIL score nahi hai"
+    cibil_score: Mapped[int | None]  # blank = the customer has none
     internal_credit_rating: Mapped[str | None] = mapped_column(String(1))
     interest_rate: Mapped[float | None] = mapped_column(Numeric(5, 2, asdecimal=False))
     past_defaults: Mapped[int]

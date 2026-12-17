@@ -19,10 +19,10 @@ Agreed with the user on 2026-12-16. **Where an older document disagrees, this on
 |---|---|---|
 | Email, password, phone | Loan_amount | Customer ID |
 | Date of birth (entered once) | Loan_intent, tenure | Age (today's date and date of birth) |
-| Home_ownership | CIBIL score, or "Mere paas CIBIL score nahi hai" | internal_credit_rating, Interest_rate |
+| Home_ownership | CIBIL score, or "I don't have a CIBIL score" | internal_credit_rating, Interest_rate |
 | Employment_length | Employment_length, confirmed again | Loan_percent_income (offered amount / income, 2 decimals) |
 | Income | Income, confirmed again | Credit_history_length (this year minus the year of the first loan or card) |
-| Year of first loan or card, or "Kabhi nahi liya" | | Number of past defaults, and the model's `Default` |
+| Year of first loan or card, or "I never had a loan or a credit card" | | Number of past defaults, and the model's `Default` |
 | Defaulted before? Yes/No (new customers) | | Loan limit and offered amount |
 
 Profile edits use PATCH. A customer cannot edit their ID, date of birth once entered, rating or default count.
@@ -36,12 +36,12 @@ Nothing is filled in by us. Each row blocks the application until it is correct.
 | Detail | Rule |
 |---|---|
 | Age | At least 21, worked out on the day of the application |
-| Date of birth | Required. The form shows "Date of birth bharna zaroori hai". Saved only in `customer_profiles`; the application's copy keeps the age, not the date |
-| CIBIL score | Required in every application. Choosing "Mere paas CIBIL score nahi hai" sends it to manual review |
+| Date of birth | Required. The form shows "Please enter your date of birth". Saved only in `customer_profiles`; the application's copy keeps the age, not the date |
+| CIBIL score | Required in every application. Choosing "I don't have a CIBIL score" sends it to manual review |
 | Income | Confirmed in every application |
 | Tenure | Required. The customer picks 6, 12, 24 or 36 months |
 | Employment_length | Required and confirmed in every application; 0 if not working; at most Age minus 15 |
-| Year of first loan or card | Required. Choosing "Kabhi nahi liya" gives credit history 0 and manual review. A year in the future, or before the year of birth, is refused **[Proposed]** |
+| Year of first loan or card | Required. Choosing "I never had a loan or a credit card" gives credit history 0 and manual review. A year in the future, or before the year of birth, is refused **[Proposed]** |
 
 A first loan or card taken this year also gives credit history 0, so it goes to manual review too.
 
@@ -116,9 +116,10 @@ The rating comes from the CIBIL score in the same application (without one, from
 | admin | create team accounts |
 
 - **Login:** with the email or the customer ID, plus the password. A login lasts one hour. Login and registration each allow 5 tries a minute from one address; after that the answer is 429 with the seconds to wait.
+- **Forgot password:** a one-time code goes to the registered email and works for 10 minutes; a new one can be asked for after a minute. A reset ends all earlier logins. An unknown email gets the same answer, so nobody can find out who is registered (`password_reset.py`, `mail.py`).
 - **Registering** needs age 21, the same as applying **[Proposed]**.
 - **The first admin** is created on the computer with `scripts/create_admin.py`.
-- **The team sees** the waiting reviews with the reason, the normal and largest amount, the rough score, and the customer's email and phone, so it can ask for papers such as a salary slip. It also sees running loans and unpaid defaults, without email and phone.
+- **The team sees** the waiting reviews with the reason, the normal and largest amount, the rough score, and the customer's email and phone, so it can ask for papers such as a salary slip. It also sees running loans and unpaid defaults, with email and phone, so it can call about a late instalment.
 - **On the web page** the login is kept only until the browser tab is closed.
 - **A decision or an outcome cannot be undone** through the API.
 - **Customers see** the status, amounts, rating, rate and dates, not the model's score.
@@ -136,11 +137,12 @@ Three core tables, following the pattern of the reference project (`loan_default
 | `loan_applications` | one row per application, with a full copy of the details used, CIBIL score, tenure, requested amount, offered amount and status | the copy never changes; only the status moves on |
 | `loan_outcomes` | the real result: repaid or defaulted, and whether a default was paid back later | entered by the team, never taken from a prediction |
 
-Two supporting tables:
+Three supporting tables:
 
 | Table | Holds | Why separate |
 |---|---|---|
 | `users` | email, phone, password hash, role (customer, team or admin), customer ID | login data stays away from loan data |
+| `password_resets` | the latest unused reset code of a user, as a hash | deleted when used |
 | `predictions` | score, decision, threshold, model version | predictions never mix with real outcomes |
 
 Dates, each stored only for new loans because the CSV has none:
@@ -188,7 +190,7 @@ Values are stored as received, not capped or filled in. The one exception is a w
 
 - CIBIL score and income are typed by the customer. That is fine for a demo; a real lender must verify both.
 - Before any cloud deployment: demo logins off, HTTPS on, email OTP decided, the try limit checked behind the cloud proxy (it counts per address, in the memory of one server process), and compliance approval for storing phone numbers and applicant data.
-- Forgot-password email is left out of the first version **[Proposed]**.
+- Forgot password works only after a mail account is in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`) (tried with a real Gmail account on 2026-12-17). The made-up demo emails can never receive a code.
 
 ## 8. Build order
 

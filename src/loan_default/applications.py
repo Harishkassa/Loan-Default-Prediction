@@ -179,10 +179,14 @@ def waiting_reviews(session: Session) -> list[tuple[LoanApplication, PredictionR
     return [tuple(row) for row in rows]
 
 
-def open_loans(session: Session, customer_id: str | None = None) -> list[LoanApplication]:
-    """Loans that still need something entered: running, or defaulted and not paid back."""
+def open_loans(
+    session: Session, customer_id: str | None = None
+) -> list[tuple[LoanApplication, User]]:
+    """Loans that still need something entered (running, or defaulted and not paid back), each
+    with the customer's login."""
     query = (
-        select(LoanApplication)
+        select(LoanApplication, User)
+        .join(User, User.customer_id == LoanApplication.customer_id)
         .outerjoin(LoanOutcome, LoanOutcome.application_id == LoanApplication.id)
         .where(
             LoanApplication.source == "app",
@@ -193,7 +197,7 @@ def open_loans(session: Session, customer_id: str | None = None) -> list[LoanApp
     )
     if customer_id is not None:
         query = query.where(LoanApplication.customer_id == customer_id)
-    return list(session.scalars(query))
+    return [tuple(row) for row in session.execute(query)]
 
 
 def get_application(session: Session, application_id: int) -> LoanApplication:
@@ -301,7 +305,7 @@ def _check_may_apply(session: Session, customer_id: str, now: datetime) -> None:
         select(LoanApplication.status).where(*own, LoanApplication.status.in_(OPEN_STATUSES))
     )
     if open_status == "running":
-        raise NotAllowedError("Pehle purana loan chukao")
+        raise NotAllowedError("Please repay your current loan first")
     if open_status is not None:
         raise NotAllowedError("You already have an open application")
 
@@ -312,7 +316,7 @@ def _check_may_apply(session: Session, customer_id: str, now: datetime) -> None:
         .limit(1)
     )
     if unpaid is not None:
-        raise NotAllowedError("Pehle purana loan chukao")
+        raise NotAllowedError("Please pay back your old loan first")
 
     rejected_at = session.scalar(
         select(func.max(LoanApplication.decided_at)).where(

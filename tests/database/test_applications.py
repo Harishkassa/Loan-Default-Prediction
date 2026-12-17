@@ -145,7 +145,7 @@ def test_unpaid_default_blocks_until_it_is_paid(session, customer, apply, review
     customer()
     loan = default_on(session, apply, reviewer, NOW)
     later = NOW + timedelta(days=400)
-    with pytest.raises(NotAllowedError, match="chukao"):
+    with pytest.raises(NotAllowedError, match="old loan first"):
         apply(now=later)
     steps.record_default_repaid(session, loan.id, later.date(), later)
     again = apply(now=later)
@@ -159,7 +159,7 @@ def test_running_loan_blocks_until_repaid(session, customer, apply, reviewer):
         apply()
     steps.answer_offer(session, loan.id, True, NOW)
     assert (loan.status, loan.loan_start_date) == ("running", date(2027, 1, 1))
-    with pytest.raises(NotAllowedError, match="chukao"):
+    with pytest.raises(NotAllowedError, match="current loan first"):
         apply(now=NOW + timedelta(days=100))
     end = NOW + timedelta(days=365)
     steps.record_outcome(session, loan.id, "repaid", end.date(), reviewer, end)

@@ -46,8 +46,8 @@ def open_loans(
     """Running loans and defaults not paid back yet, oldest first."""
     customer_id = customer_id.strip().upper() if customer_id else None
     return [
-        OpenLoanResponse.from_loan(application)
-        for application in applications.open_loans(session, customer_id)
+        OpenLoanResponse.from_loan(application, customer)
+        for application, customer in applications.open_loans(session, customer_id)
     ]
 
 

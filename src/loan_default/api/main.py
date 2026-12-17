@@ -27,6 +27,7 @@ from loan_default.errors import (
     NotAllowedError,
     NotFoundError,
 )
+from loan_default.mail import SendMail, mail_sender
 from loan_default.predictor import Predictor
 from loan_default.settings import ENV_FILE, read_settings
 
@@ -37,11 +38,13 @@ def create_app(
     engine: Engine | None = None,
     secret: str | None = None,
     predictor: Predictor | None = None,
+    send_mail: SendMail | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Loan Default Prediction")
     app.state.secret = check_secret(secret or read_settings("AUTH_SECRET")["AUTH_SECRET"])
     app.state.engine = engine or make_engine()
     app.state.predictor = predictor or Predictor(ModelBundle.load(BUNDLES / LIVE_BUNDLE))
+    app.state.send_mail = send_mail or mail_sender()
     app.state.rate_limiter = RateLimiter()
 
     app.include_router(account_routes)

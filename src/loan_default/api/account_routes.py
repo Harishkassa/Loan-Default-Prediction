@@ -1,7 +1,8 @@
-"""Register, log in, see and edit the own profile, and create team accounts. Thin routes only."""
+"""Register, log in, reset a password, see and edit the own profile, and create team accounts. Thin
+routes only."""
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordRequestForm
 
 from loan_default import accounts
@@ -9,11 +10,15 @@ from loan_default.api.deps import Admin, AnyUser, Customer, DatabaseSession, Now
 from loan_default.api.rate_limit import limit_tries
 from loan_default.auth.tokens import create_token
 from loan_default.database.customers import latest_profile
+from loan_default.password_reset import reset_password, send_reset_code
 from loan_default.schemas import (
     AccountResponse,
+    ForgotPasswordForm,
+    MessageResponse,
     ProfileEdit,
     ProfileResponse,
     RegisterForm,
+    ResetPasswordForm,
     TeamAccountForm,
     TokenResponse,
 )
@@ -43,6 +48,30 @@ def login(
         raise HTTPException(401, "Wrong email, customer ID or password")
     response.headers["Cache-Control"] = "no-store"
     return TokenResponse(access_token=create_token(user.id, request.app.state.secret, now))
+
+
+@router.post(
+    "/forgot-password", status_code=202, tags=["login"], dependencies=[Depends(limit_tries)]
+)
+def forgot_password(
+    request: Request, form: ForgotPasswordForm, later: BackgroundTasks, now: Now
+) -> MessageResponse:
+    """Email a one-time code. The answer is the same for an unknown email."""
+    state = request.app.state
+    if state.send_mail is None:
+        raise HTTPException(503, "Password reset is not available right now")
+    later.add_task(send_reset_code, state.engine, state.send_mail, form.email, now)
+    return MessageResponse(message="If this email is registered, a code is on its way")
+
+
+@router.post("/reset-password", tags=["login"], dependencies=[Depends(limit_tries)])
+def set_new_password(
+    form: ResetPasswordForm, session: DatabaseSession, now: Now
+) -> MessageResponse:
+    """The code works once, for 10 minutes. All earlier logins of this account end."""
+    new_password = form.new_password.get_secret_value()
+    reset_password(session, form.email, form.code, new_password, now)
+    return MessageResponse(message="Your password is changed")
 
 
 @router.get("/me", tags=["login"])

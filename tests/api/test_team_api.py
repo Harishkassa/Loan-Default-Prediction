@@ -109,6 +109,7 @@ def test_rating_cannot_be_chosen_if_there_is_a_cibil_score(client, apply, team):
 def test_repaid_loan_lets_the_customer_apply_again(client, customer, running_loan, team):
     loan = client.get("/loans", headers=team).json()[0]
     assert (loan["id"], loan["status"]) == (running_loan, "running")
+    assert (loan["email"], loan["phone"]) == ("ravi@example.com", "9876543210")
     start = date.fromisoformat(loan["loan_start_date"])
     end = date.fromisoformat(loan["planned_end_date"])
     assert (end.year, end.month) == (start.year + 1, start.month)

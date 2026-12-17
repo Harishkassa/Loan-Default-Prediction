@@ -111,7 +111,7 @@ class LoanForm(BaseModel):
     income: Money = Field(description="Yearly, confirmed for every loan.")
     employment_length: JobYears = Field(description="Years; 0 if none.")
     cibil_score: int | None = Field(default=None, ge=MIN_CIBIL, le=MAX_CIBIL)
-    no_cibil_score: bool = Field(default=False, description="'Mere paas CIBIL score nahi hai'.")
+    no_cibil_score: bool = Field(default=False, description="The customer has none.")
 
     @model_validator(mode="after")
     def score_or_no_score(self) -> "LoanForm":
@@ -134,7 +134,7 @@ class RegisterForm(BaseModel):
     employment_length: JobYears = Field(description="Years; 0 if none.")
     income: Money = Field(description="Yearly.")
     first_credit_year: int | None = Field(default=None, description="Of the first loan or card.")
-    never_had_credit: bool = Field(default=False, description="'Kabhi nahi liya'.")
+    never_had_credit: bool = Field(default=False, description="Never had a loan or card.")
     defaulted_before: bool
 
     @model_validator(mode="after")
@@ -168,6 +168,24 @@ class TeamAccountForm(BaseModel):
 
     email: Email
     password: Password
+
+
+class ForgotPasswordForm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: Email
+
+
+class ResetPasswordForm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: Email
+    code: str = Field(min_length=1, max_length=20)
+    new_password: Password
+
+
+class MessageResponse(BaseModel):
+    message: str
 
 
 class TokenResponse(BaseModel):
@@ -308,12 +326,15 @@ class ReviewResponse(TeamApplicationResponse):
 
 
 class OpenLoanResponse(TeamApplicationResponse):
+    email: str = ""
+    phone: str = ""
     planned_end_date: date | None = None
     earliest_default_date: date | None = None
 
     @classmethod
-    def from_loan(cls, application: LoanApplication) -> "OpenLoanResponse":
+    def from_loan(cls, application: LoanApplication, customer: User) -> "OpenLoanResponse":
         response = cls.from_application(application)
+        response.email, response.phone = customer.email, customer.phone
         start = application.loan_start_date
         response.planned_end_date = add_months(start, application.tenure_months)
         response.earliest_default_date = first_possible_default(start)

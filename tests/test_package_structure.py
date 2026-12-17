@@ -8,7 +8,7 @@ MODULES = [
     "predictor", "loan_rules", "applications", "logging_store", "outcomes",
     "data", "data.ingest", "data.split",
     "database", "database.connection", "database.tables", "database.old_customers",
-    "database.customers", "auth", "auth.passwords", "auth.tokens", "accounts", "settings",
+    "database.customers", "auth", "auth.passwords", "auth.tokens", "accounts", "settings", "mail", "password_reset",
     "training", "training.train", "training.threshold", "training.evaluate", "training.promote",
     "monitoring", "monitoring.drift",
     "stages",

@@ -3,7 +3,7 @@
 The token holds only the user's number. The role is read from the database on every request, so
 a changed role works at once.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import jwt
 
@@ -24,12 +24,14 @@ def create_token(user_id: int, secret: str, now: datetime) -> str:
     return jwt.encode({"sub": str(user_id), "exp": now + VALID_FOR}, secret, algorithm=ALGORITHM)
 
 
-def read_token(token: str, secret: str) -> int | None:
-    """The user's number, or None if the token is changed, expired or not ours."""
+def read_token(token: str, secret: str) -> tuple[int, datetime] | None:
+    """The user's number and when they logged in (in whole seconds), or None if the token is
+    changed, expired or not ours."""
     try:
         claims = jwt.decode(
             token, secret, algorithms=[ALGORITHM], options={"require": ["sub", "exp"]}
         )
-        return int(claims["sub"])
+        logged_in_at = datetime.fromtimestamp(claims["exp"], timezone.utc) - VALID_FOR
+        return int(claims["sub"]), logged_in_at
     except (jwt.InvalidTokenError, ValueError):
         return None

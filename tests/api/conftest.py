@@ -49,13 +49,19 @@ def model():
 
 
 @pytest.fixture
-def client(api_engine, clock, model):
-    app = create_app(api_engine, secret="s" * 32, predictor=model)
+def mails():
+    """Every email the app sends: (to, subject, text)."""
+    return []
+
+
+@pytest.fixture
+def client(api_engine, clock, model, mails):
+    app = create_app(api_engine, secret="s" * 32, predictor=model, send_mail=lambda *mail: mails.append(mail))
     app.dependency_overrides[get_now] = lambda: clock.now
     yield TestClient(app)
     with api_engine.begin() as connection:
         connection.execute(text(
-            "TRUNCATE users, customer_profiles, loan_applications, predictions, loan_outcomes"
+            "TRUNCATE users, password_resets, customer_profiles, loan_applications, predictions, loan_outcomes"
         ))
 
 

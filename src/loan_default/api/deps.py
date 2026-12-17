@@ -50,9 +50,12 @@ def get_user(
     session: DatabaseSession,
     token: Annotated[str, Depends(OAuth2PasswordBearer(tokenUrl="login"))],
 ) -> User:
-    user_id = read_token(token, request.app.state.secret)
+    user_id, logged_in_at = read_token(token, request.app.state.secret) or (None, None)
     user = session.get(User, user_id) if user_id is not None else None
-    if user is None:
+    changed_at = user.password_changed_at if user else None
+    # A password reset ends all earlier logins.
+    too_old = changed_at is not None and logged_in_at < changed_at.replace(microsecond=0)
+    if user is None or too_old:
         raise HTTPException(401, "Please log in again", {"WWW-Authenticate": "Bearer"})
     return user
 
