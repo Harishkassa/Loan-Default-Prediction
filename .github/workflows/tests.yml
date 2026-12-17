@@ -1,0 +1,67 @@
+# Runs on every push and pull request: all tests, and a check that the Docker image can be built.
+#
+# GitHub has no data and no model (they stay out of Git), so the tests that need them are skipped
+# here and the list of skipped tests says so. Run the full tests on your own computer too.
+# The passwords below are only for the empty test databases that live as long as the run.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:  # a newer push stops the run of the older one
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5433"
+      DB_NAME: loan_default
+      DB_USER: postgres
+      DB_PASSWORD: only-for-this-run
+      REDIS_PASSWORD: only-for-this-run
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: loan_default
+          POSTGRES_PASSWORD: only-for-this-run
+        ports: ["5433:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+      - name: Start Redis
+        run: docker compose up -d redis
+      - name: Install
+        run: pip install -c requirements.txt -e ".[api,database,queue,dev]"
+      - name: Check the page's script
+        run: node --check src/loan_default/web/app.js
+      - name: Run the tests
+        run: pytest -rs
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: docker build -t loan-default .
+      - name: Check that the API and the worker have every package they need
+        run: >
+          docker run --rm -e REDIS_PASSWORD=x loan-default python -c
+          "import loan_default.api.main; from loan_default.mail_queue import celery;
+          celery.connection_for_write().transport"

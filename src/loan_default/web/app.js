@@ -25,7 +25,8 @@ const TABS = {
   },
   customer: { apply: ["Apply for a loan", applyPage], loans: ["My loans", loansPage], details: ["My details", detailsPage] },
   team: { reviews: ["Reviews", reviewsPage], open: ["Running loans", openLoansPage] },
-  admin: { accounts: ["Team accounts", teamAccountPage], emails: ["Correct an email", correctEmailPage] },
+  admin: { accounts: ["Team accounts", teamAccountPage], emails: ["Correct an email", correctEmailPage],
+    history: ["History", historyPage] },
 };
 
 const byId = (id) => document.getElementById(id);
@@ -90,7 +91,7 @@ class Problem extends Error {
   }
 }
 
-async function api(method, path, body) {
+async function send(method, path, body) {
   const options = { method, headers: {} };
   if (token) options.headers.Authorization = `Bearer ${token}`;
   if (body instanceof URLSearchParams) options.body = body;
@@ -98,16 +99,62 @@ async function api(method, path, body) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  let answer, data;
   try {
-    answer = await fetch(path, options);
-    data = await answer.json();
+    const answer = await fetch(path, options);
+    return { answer, data: await answer.json() };
   } catch {
     throw new Problem([{ field: null, message: "The server does not answer. Please try again." }]);
   }
-  if (answer.status === 401 && token) logOut("Please log in again.");
-  if (!answer.ok) throw new Problem(data.detail);
-  return data;
+}
+
+// The access token works for 15 minutes. Then this gets the next one, once for all waiting requests.
+let refreshing = null;
+function refreshLogin() {
+  refreshing ??= send("POST", "/session/refresh", { session_id: Number(sessionStorage.getItem("session")) })
+    .then(({ answer, data }) => {
+      if (answer.ok) saveLogin(data);
+      // Only 401 means that the login is over; anything else is a passing problem.
+      else if (answer.status !== 401) throw new Problem(data.detail);
+      return answer.ok;
+    })
+    .finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function call(method, path, body) {
+  const used = token;
+  let result = await send(method, path, body);
+  if (result.answer.status === 401 && used) {
+    if (token !== used || await refreshLogin()) result = await send(method, path, body);
+    if (result.answer.status === 401) forgetLogin("Please log in again.");
+  }
+  if (!result.answer.ok) throw new Problem(result.data.detail);
+  return result;
+}
+
+const api = async (method, path, body) => (await call(method, path, body)).data;
+
+// One page of a long list, with buttons for the other pages.
+async function pagedList(path, makeItem, empty) {
+  const size = 20; // the same as on the server
+  const box = el("div");
+  const load = async (page) => {
+    const { answer, data } = await call("GET", `${path}?page=${page}`);
+    const pages = Math.ceil(Number(answer.headers.get("X-Total-Count")) / size);
+    const go = (text, to) => el("button", { type: "button", class: "plain", disabled: to < 1 || to > pages, onclick: async () => {
+      try {
+        await load(to);
+        window.scrollTo(0, 0);
+      } catch (error) {
+        if (!(error instanceof Problem)) throw error;
+        box.prepend(el("p", { class: "problem", role: "alert" }, error.list.map((p) => p.message).join(". ")));
+      }
+    } }, text);
+    box.replaceChildren(...(data.length ? data.map(makeItem) : [el("div", { class: "card" }, empty)]),
+      ...(pages > 1 ? [el("div", { class: "pager" }, go("Previous", page - 1), `Page ${page} of ${pages}`, go("Next", page + 1))] : []));
+  };
+  await load(1);
+  return [box];
 }
 
 function confirmFirst(question, yes) {
@@ -302,16 +349,33 @@ async function start(notice = null) {
   await show(Object.keys(TABS[user ? user.role : "nobody"])[0], notice);
 }
 
-function logOut(notice = null) {
+function saveLogin(answer) {
+  token = answer.access_token;
+  sessionStorage.setItem("token", token);
+  sessionStorage.setItem("session", answer.session_id);
+}
+
+function forgetLogin(notice = null) {
   token = user = null;
   sessionStorage.removeItem("token");
+  sessionStorage.removeItem("session");
   show("login", notice);
+}
+
+// The server ends the login too, so a copied token is useless afterwards.
+async function logOut() {
+  let notice = "You are logged out.";
+  try {
+    await send("POST", "/session/logout");
+  } catch {
+    notice = "You are logged out here, but the server did not answer. Its login ends by itself within an hour.";
+  }
+  forgetLogin(notice);
 }
 
 async function logIn(name, password, notice = null) {
   const answer = await api("POST", "/login", new URLSearchParams({ username: name, password }));
-  token = answer.access_token;
-  sessionStorage.setItem("token", token);
+  saveLogin(answer);
   await start(notice);
 }
 
@@ -649,9 +713,8 @@ function reviewCard(review) {
     ]));
 }
 
-async function reviewsPage() {
-  const reviews = await api("GET", "/reviews");
-  return reviews.length ? reviews.map(reviewCard) : [el("div", { class: "card" }, "No application is waiting.")];
+function reviewsPage() {
+  return pagedList("/reviews", reviewCard, "No application is waiting.");
 }
 
 function openLoanCard(loan) {
@@ -681,9 +744,8 @@ function openLoanCard(loan) {
     form);
 }
 
-async function openLoansPage() {
-  const loans = await api("GET", "/loans");
-  return loans.length ? loans.map(openLoanCard) : [el("div", { class: "card" }, "No loan is running.")];
+function openLoansPage() {
+  return pagedList("/loans", openLoanCard, "No loan is running.");
 }
 
 // --- Admin -------------------------------------------------------------------
@@ -709,6 +771,16 @@ function correctEmailPage() {
       const account = await api("POST", "/email-corrections", values);
       await show("emails", `${account.customer_id} now has the email ${account.email}.`);
     }]]))];
+}
+
+function historyCard(entry) {
+  return el("div", { class: "card" }, el("div", { class: "card-top" },
+    el("h2", {}, entry.action[0].toUpperCase() + entry.action.slice(1)), el("span", { class: "hint" }, dayAndTime(entry.happened_at))),
+  details([["For", entry.subject], ["Done by", entry.who ?? "Script on the server"], ["Details", entry.details]]));
+}
+
+function historyPage() {
+  return pagedList("/history", historyCard, "Nothing was changed yet.");
 }
 
 start().catch(() => {

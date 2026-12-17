@@ -51,10 +51,19 @@ def test_every_request_in_the_script_is_a_real_route(client):
     }
     used = {
         (method, re.sub(r"\$\{[^}]+\}", "*", path))
-        for method, path in re.findall(r'api\("(\w+)", ["`]([^"`]+)["`]', SCRIPT)
+        for method, path in re.findall(r'(?:api|send)\("(\w+)", ["`]([^"`]+)["`]', SCRIPT)
     }
+    used |= {("GET", path) for path in re.findall(r'pagedList\("([^"]+)"', SCRIPT)}
     assert len(used) >= 11, json.dumps(sorted(used))
     assert used <= real
+
+
+def test_pages_in_the_menu_are_defined_before_the_menu_is_made():
+    menu = SCRIPT[SCRIPT.index("const TABS = {"):SCRIPT.index("const byId")]
+    pages = re.findall(r'", (\w+Page)\b', menu)
+    assert len(pages) >= 14
+    for page in pages:  # unlike a const, a function exists from the first line on
+        assert re.search(rf"^(async )?function {page}\(", SCRIPT, re.M), page
 
 
 def test_script_never_builds_html_from_text():

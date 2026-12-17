@@ -7,22 +7,42 @@
 # and final_model.pkl reproduces the held-out result (ROC-AUC 0.9411, 389 missed, 26 wrongly rejected, cost 155,258).
 # Works on Windows and Linux (platform-only packages carry markers; every pin has a Windows Python 3.13 wheel).
 # Setup:  python -m venv .venv  ->  activate  ->  pip install -r requirements.txt
-# The database libraries are pinned below; FastAPI, pytest and similar are listed in pyproject.toml extras and are not pinned here yet.
+# Docker and GitHub Actions install only what they need (the extras in pyproject.toml), with the versions from here.
 alembic==1.20.1
+amqp==5.4.2
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
 argon2-cffi-bindings==26.2.0
 argon2-cffi==25.1.0
 asttokens==3.0.2
+billiard==4.3.2
 catboost==1.2.10
+celery==5.7.0
+certifi==2026.11.20
 cffi==2.1.1
+click-didyoumean==0.3.1
+click-plugins==1.1.1.2
+click-repl==0.4.1
+click==8.5.1
 cloudpickle==3.1.3
 comm==0.2.3
 contourpy==1.4.0
 cycler==0.12.1
 debugpy==1.8.22
+dnspython==2.9.2
+email-validator==2.4.0
 executing==2.3.0
 fairlearn==0.15.0
+fastapi==0.168.1
 fonttools==4.69.1
 graphviz==0.21
+h11==0.16.0
+httpcore==1.0.9
+httptools==0.9.0
+httpx==0.29.0
+idna==3.22
+iniconfig==2.3.1
 ipykernel==7.4.0
 ipython==9.19.1
 ipython_pygments_lexers==1.2.0
@@ -31,6 +51,7 @@ joblib==1.6.0
 jupyter_client==8.10.0
 jupyter_core==5.9.1
 kiwisolver==1.5.1
+kombu==5.7.0
 Mako==1.4.3
 MarkupSafe==3.0.4
 matplotlib-inline==0.2.2
@@ -39,13 +60,15 @@ narwhals==2.31.0
 nest-asyncio2==1.7.4
 numpy==2.5.5
 nvidia-nccl-cu12==2.32.7 ; sys_platform == "linux"
-packaging==26.4
+opentelemetry-api==1.46.1
+packaging==26.3
 pandas==2.3.3
 parso==0.8.8
 pexpect==4.9.0
 pillow==13.0.0
 platformdirs==4.15.1
 plotly==7.2.0
+pluggy==1.7.0
 prompt_toolkit==3.0.53
 psutil==7.2.2
 psycopg-binary==3.3.10
@@ -53,12 +76,19 @@ psycopg==3.3.10
 ptyprocess==0.7.0
 pure_eval==0.2.4
 pycparser==3.12
+pydantic==2.14.4
+pydantic_core==2.50.5
 Pygments==2.21.0
+PyJWT==2.15.1
 pyparsing==3.3.3
-python-dateutil==4.0.0
+pytest==9.2.0
+python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
+python-multipart==0.0.34
 pytz==2026.6
+PyYAML==6.0.5
 pyzmq==27.3.0
+redis==8.2.1
 scikit-learn==1.7.0
 scipy==1.18.1
 seaborn==0.13.2
@@ -67,13 +97,21 @@ six==1.17.0
 slicer==0.0.8
 SQLAlchemy==2.1.10
 stack-data==0.6.3
+starlette==1.10.0
 threadpoolctl==3.8.0
 tornado==6.6.2
 tqdm==4.70.1
 traitlets==5.16.1
+typing-inspection==0.4.5
 typing_extensions==4.16.0
 tzdata==2026.6
+tzlocal==5.4.5
+uvicorn==0.57.0
+uvloop==0.24.0 ; sys_platform != "win32"
+vine==5.1.0
+watchfiles==1.3.0
 wcwidth==0.9.6
+websockets==17.4
 xgboost==3.2.0
 colorama==0.4.6 ; sys_platform == "win32"
 pywin32==312 ; sys_platform == "win32"

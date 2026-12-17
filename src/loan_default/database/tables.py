@@ -138,6 +138,33 @@ class User(Base):
     )
 
 
+class LoginSession(Base):
+    """One login. Its tokens stop working when it is ended (auth/sessions.py)."""
+
+    __tablename__ = "login_sessions"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    refresh_hash: Mapped[str] = mapped_column(String(64))  # never the token itself
+    previous_hash: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class HistoryEntry(Base):
+    """Who changed what (history.py). Rows are only added."""
+
+    __tablename__ = "history"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # blank = a script
+    action: Mapped[str] = mapped_column(String(40))
+    subject: Mapped[str] = mapped_column(String(254))  # a customer ID or an email
+    details: Mapped[str | None] = mapped_column(String(600))
+    happened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PasswordReset(Base):
     """The latest unused reset code of a user. It is deleted when it is used."""
 

@@ -1,16 +1,16 @@
-"""Login tokens: a signed note that says which user logged in, valid for one hour.
+"""Access tokens: a signed note that says which login this is, valid for 15 minutes.
 
-The token holds only the user's number. The role is read from the database on every request, so
-a changed role works at once.
+The token holds only two numbers. The login and the role are read from the database on every
+request, so logging out or a changed role works at once.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import jwt
 
 from loan_default.errors import ConfigError
 
 ALGORITHM = "HS256"
-VALID_FOR = timedelta(hours=1)
+VALID_FOR = timedelta(minutes=15)
 MIN_SECRET_LENGTH = 32
 
 
@@ -20,18 +20,16 @@ def check_secret(secret: str) -> str:
     return secret
 
 
-def create_token(user_id: int, secret: str, now: datetime) -> str:
-    return jwt.encode({"sub": str(user_id), "exp": now + VALID_FOR}, secret, algorithm=ALGORITHM)
+def create_token(user_id: int, session_id: int, secret: str, now: datetime) -> str:
+    claims = {"sub": str(user_id), "sid": session_id, "exp": now + VALID_FOR}
+    return jwt.encode(claims, secret, algorithm=ALGORITHM)
 
 
-def read_token(token: str, secret: str) -> tuple[int, datetime] | None:
-    """The user's number and when they logged in (in whole seconds), or None if the token is
-    changed, expired or not ours."""
+def read_token(token: str, secret: str, allow_expired: bool = False) -> tuple[int, int] | None:
+    """The user's and the login's number, or None if the token is changed, expired or not ours."""
+    options = {"require": ["sub", "sid", "exp"], "verify_exp": not allow_expired}
     try:
-        claims = jwt.decode(
-            token, secret, algorithms=[ALGORITHM], options={"require": ["sub", "exp"]}
-        )
-        logged_in_at = datetime.fromtimestamp(claims["exp"], timezone.utc) - VALID_FOR
-        return int(claims["sub"]), logged_in_at
-    except (jwt.InvalidTokenError, ValueError):
+        claims = jwt.decode(token, secret, algorithms=[ALGORITHM], options=options)
+        return int(claims["sub"]), int(claims["sid"])
+    except (jwt.InvalidTokenError, ValueError, TypeError):
         return None

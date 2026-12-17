@@ -16,6 +16,7 @@ from loan_default.constants import (
     REVIEW_RATING_WITHOUT_CIBIL,
 )
 from loan_default.database.customers import latest_profile, lock_customer, save_next_version
+from loan_default.database.paging import page_of
 from loan_default.database.tables import (
     OPEN_STATUSES,
     CustomerProfile,
@@ -210,24 +211,26 @@ def expire_offers(session: Session, now: datetime, customer_id: str | None = Non
     return closed
 
 
-def waiting_reviews(session: Session) -> list[tuple[LoanApplication, PredictionRecord, User]]:
-    """Applications in manual review with their rough score and the customer's login, the longest
-    waiting first."""
-    rows = session.execute(
+def waiting_reviews(
+    session: Session, page: int = 1
+) -> tuple[list[tuple[LoanApplication, PredictionRecord, User]], int]:
+    """One page of the applications in manual review, the longest waiting first, each with its
+    rough score and the customer's login; and how many are waiting."""
+    query = (
         select(LoanApplication, PredictionRecord, User)
         .join(PredictionRecord, PredictionRecord.application_id == LoanApplication.id)
         .join(User, User.customer_id == LoanApplication.customer_id)
         .where(LoanApplication.status == "manual_review")
         .order_by(LoanApplication.applied_at, LoanApplication.id)
     )
-    return [tuple(row) for row in rows]
+    return page_of(session, query, page)
 
 
 def open_loans(
-    session: Session, customer_id: str | None = None
-) -> list[tuple[LoanApplication, User]]:
-    """Loans that still need something entered (running, or defaulted and not paid back), each
-    with the customer's login."""
+    session: Session, customer_id: str | None = None, page: int = 1
+) -> tuple[list[tuple[LoanApplication, User]], int]:
+    """One page of the loans that still need something entered (running, or defaulted and not paid
+    back), each with the customer's login; and how many there are."""
     query = (
         select(LoanApplication, User)
         .join(User, User.customer_id == LoanApplication.customer_id)
@@ -241,7 +244,7 @@ def open_loans(
     )
     if customer_id is not None:
         query = query.where(LoanApplication.customer_id == customer_id)
-    return [tuple(row) for row in session.execute(query)]
+    return page_of(session, query, page)
 
 
 def get_application(session: Session, application_id: int) -> LoanApplication:

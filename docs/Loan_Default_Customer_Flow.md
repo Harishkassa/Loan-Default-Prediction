@@ -117,15 +117,20 @@ The rating comes from the CIBIL score in the same application (without one, from
 | team | `/predict`, `/predict_batch`, manual review, entering outcomes |
 | admin | create team accounts |
 
-- **Login:** with the email or the customer ID, plus the password. A login lasts one hour. Login and registration each allow 5 tries a minute from one address; after that the answer is 429 with the seconds to wait.
+- **Login:** with the email or the customer ID, plus the password. The access token works for 15 minutes and is renewed by a refresh token in a cookie that scripts can't read. A login ends after an hour without use, after 12 hours, on log out (at once, on the server too), after a password reset, or if an old refresh token is used again (`auth/sessions.py`). Login and registration each allow 5 tries a minute from one address; after that the answer is 429 with the seconds to wait.
+- **Passwords:** 8 to 128 characters, not a common one (a short built-in list, also with changes such as P@ssw0rd123), not only digits, and without the email name or phone number.
 - **Forgot password:** a one-time code goes to the registered email and works for 10 minutes; a new one can be asked for after a minute. A reset ends all earlier logins. An unknown email gets the same answer, so nobody can find out who is registered (`password_reset.py`, `mail.py`).
 - **Email check:** registering first sends a one-time code to the email (10 minutes, a new one after a minute). The account is created only after the code is entered; until then only the email and the code's hash are kept (`email_codes.py`). An email that already has an account is told so by email, not on the page. After registering, the customer logs in themselves.
-- **Wrong email:** an admin can correct a customer's email, after making sure who is asking. The new address is not checked with a code, and the change is not recorded.
+- **Wrong email:** an admin can correct a customer's email, after making sure who is asking. The new address is not checked with a code.
 - **Registering** needs age 21, the same as applying **[Proposed]**.
 - **The first admin** is created on the computer with `scripts/create_admin.py`.
 - **The team sees** the waiting reviews with the reason, the normal and largest amount, the rough score, and the customer's email and phone, so it can ask for papers such as a salary slip. It also sees running loans and unpaid defaults, with email and phone, so it can call about a late instalment.
 - **On the web page** the login is kept only until the browser tab is closed.
-- **A decision or an outcome cannot be undone** through the API.
+- **A decision or an outcome cannot be undone** through the API. The history says who made it: reviews, outcomes, email corrections, new team accounts and password resets. Only an admin can read it.
+- **Errors:** every error has the same form. If the database does not answer, the answer is 503 ("try again in a minute"). An unexpected error shows an error number that is also in the server log.
+- **Redis** (in Docker, `compose.yaml`, only reachable from this computer) holds the try counts and the emails waiting to be sent. It writes nothing to disk, because those emails contain codes. Logins stay in PostgreSQL. Without Redis the API counts the tries itself.
+- **Emails** are sent by a Celery worker (`mail_queue.py`), which tries up to 4 times within about a minute. If no worker is running or Redis is down, the API sends the email itself, once. With a worker, the page says the code was sent before the mail server has accepted it; a final failure is only in the worker's log.
+- **Long lists** (reviews, running loans, history) come in pages of 20.
 - **Customers see** the status, amounts, rating, rate and dates, not the model's score.
 - **`/predict` and `/predict_batch`** only calculate: nothing is saved and the loan limit is not applied.
 - **The server does not start** if the model bundle is damaged or the library versions differ. `LIVE_BUNDLE` in `constants.py` says which bundle is used.
@@ -141,12 +146,14 @@ Three core tables, following the pattern of the reference project (`loan_default
 | `loan_applications` | one row per application, with a full copy of the details used, CIBIL score, tenure, requested amount, offered amount and status | the copy never changes; only the status moves on |
 | `loan_outcomes` | the real result: repaid or defaulted, and whether a default was paid back later | entered by the team, never taken from a prediction |
 
-Three supporting tables:
+Supporting tables:
 
 | Table | Holds | Why separate |
 |---|---|---|
 | `users` | email, phone, password hash, role (customer, team or admin), customer ID | login data stays away from loan data |
 | `password_resets` | the latest unused reset code of a user, as a hash | deleted when used |
+| `login_sessions` | who is logged in, with the refresh token as a hash | ended ones are deleted at the next login |
+| `history` | who changed what, and when | rows are only added |
 | `registration_codes` | the email and code hash of someone who is registering | deleted when used or expired |
 | `predictions` | score, decision, threshold, model version | predictions never mix with real outcomes |
 
@@ -162,7 +169,7 @@ Dates, each stored only for new loans because the CSV has none:
 
 The planned end is not stored: it is `loan_start_date` plus the tenure.
 
-Values are stored as received, not capped or filled in. The one exception is a wrong Employment_length in the old rows, which is stored as blank (section 5). No Feast, Redis, MongoDB or Airflow. Access is through SQLAlchemy.
+Values are stored as received, not capped or filled in. The one exception is a wrong Employment_length in the old rows, which is stored as blank (section 5). No Feast, MongoDB or Airflow. Access is through SQLAlchemy.
 
 ## 5. Old dataset
 

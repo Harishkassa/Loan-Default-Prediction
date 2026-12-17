@@ -9,11 +9,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from loan_default.auth.passwords import hash_password, verify_password
+from loan_default.auth.passwords import check_password, hash_password, verify_password
 from loan_default.constants import MAX_APPLICANT_AGE
 from loan_default.database.customers import latest_profile, lock_customer, save_next_version
 from loan_default.database.tables import CustomerProfile, PasswordReset, User, new_customer_id
 from loan_default.errors import InvalidInputError, NotAllowedError, NotFoundError
+from loan_default.history import record
 from loan_default.loan_rules import (
     applicant_age,
     check_employment,
@@ -27,7 +28,8 @@ _NOBODY = hash_password("nobody has this password")
 
 
 def check_registration(form: RegisterForm, now: datetime) -> None:
-    """The rules that need today's date. The form itself checks the rest."""
+    """The rules that need today's date or several fields. The form itself checks the rest."""
+    check_password(form.password.get_secret_value(), form.email, form.phone)
     today = day_in_india(now)
     check_employment(form.employment_length, applicant_age(today, form.date_of_birth))
     credit_history_years(
@@ -97,6 +99,7 @@ def create_staff_account(session: Session, email: str, password: str, role: str)
     """A login for the team or an admin. Only an admin, or scripts/create_admin.py, may do this."""
     if role not in ("team", "admin"):
         raise ValueError("Customers register themselves")
+    check_password(password, email)
     return _add_user(session, email=email, password=password, role=role)
 
 
@@ -106,7 +109,9 @@ def _add_user(session: Session, password: str, **values) -> User:
     return user
 
 
-def correct_email(session: Session, account: str, new_email: str) -> User:
+def correct_email(
+    session: Session, account: str, new_email: str, admin_id: int, now: datetime
+) -> User:
     """Give a customer another email. `account` is their customer ID or the present email.
 
     Only an admin may do this, after making sure who is asking: whoever owns the new address can
@@ -117,8 +122,10 @@ def correct_email(session: Session, account: str, new_email: str) -> User:
         raise NotFoundError("No customer has this ID or email")
     # A reset code that went to the old address must not work any more.
     session.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
+    change = f"{user.email} changed to {new_email}"
     user.email = new_email
     _save_user(session, user)
+    record(session, admin_id, "email corrected", user.customer_id, now, change)
     return user
 
 

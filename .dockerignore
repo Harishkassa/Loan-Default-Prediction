@@ -1,0 +1,8 @@
+# Only what the Dockerfile needs. Everything else, such as .env, data and models, stays out.
+*
+!pyproject.toml
+!requirements.txt
+!README.md
+!src
+**/__pycache__
+**/*.egg-info

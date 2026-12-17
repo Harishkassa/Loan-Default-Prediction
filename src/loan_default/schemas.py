@@ -29,7 +29,7 @@ from loan_default.constants import (
     LoanIntent,
     Tenure,
 )
-from loan_default.database.tables import LoanApplication, PredictionRecord, User
+from loan_default.database.tables import HistoryEntry, LoanApplication, PredictionRecord, User
 from loan_default.loan_rules import (
     add_months,
     first_possible_default,
@@ -203,7 +203,31 @@ class MessageResponse(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
+    session_id: int = Field(description="Needed for POST /session/refresh.")
     token_type: Literal["bearer"] = "bearer"
+
+
+class RefreshForm(BaseModel):
+    """Says which login to refresh: another browser tab may have logged in as someone else."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: int = Field(ge=1, le=2**31 - 1)
+
+
+class HistoryResponse(BaseModel):
+    happened_at: datetime
+    who: str | None  # blank = a script on the server
+    action: str
+    subject: str
+    details: str | None
+
+    @classmethod
+    def from_entry(cls, entry: HistoryEntry, email: str | None) -> "HistoryResponse":
+        return cls(
+            happened_at=entry.happened_at, who=email, action=entry.action,
+            subject=entry.subject, details=entry.details,
+        )
 
 
 class AccountResponse(BaseModel):

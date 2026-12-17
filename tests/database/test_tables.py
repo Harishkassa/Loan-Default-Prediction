@@ -33,7 +33,7 @@ def make_user(**changes):
 def test_all_tables(engine):
     assert set(inspect(engine).get_table_names()) - {"alembic_version"} == {
         "customer_profiles", "users", "loan_applications", "predictions", "loan_outcomes",
-        "password_resets", "registration_codes",
+        "password_resets", "registration_codes", "login_sessions", "history",
     }
 
 

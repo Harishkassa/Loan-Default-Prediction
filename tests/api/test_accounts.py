@@ -9,7 +9,7 @@ from database_helpers import PASSWORD
 from loan_default.api.main import create_app
 from loan_default.auth.tokens import create_token, read_token
 from loan_default.database.old_customers import add_demo_logins
-from loan_default.database.tables import CustomerProfile, User
+from loan_default.database.tables import LoginSession, CustomerProfile, User
 from loan_default.errors import ConfigError
 
 SECRET = "s" * 32
@@ -87,14 +87,19 @@ def test_bad_tokens_are_refused(client, customer, api_engine):
     now = datetime.now(timezone.utc)
     with Session(api_engine) as session:
         user_id = session.scalars(select(User.id)).one()
-    good = create_token(user_id, SECRET, now)
-    assert read_token(good, SECRET) == (user_id, now.replace(microsecond=0))
+        login_id = session.scalars(select(LoginSession.id)).one()
+    good = create_token(user_id, login_id, SECRET, now)
+    assert read_token(good, SECRET) == (user_id, login_id)
+    assert client.get("/me", headers={"Authorization": f"Bearer {good}"}).status_code == 200
+    claims = {"sub": str(user_id), "sid": login_id}
     bad = [
-        create_token(user_id, SECRET, now - timedelta(hours=1, seconds=1)),  # expired
-        create_token(user_id, "x" * 32, now),  # signed by someone else
-        create_token(user_id + 1000, SECRET, now),  # no such user
-        jwt.encode({"sub": str(user_id), "exp": now + timedelta(hours=1)}, None, algorithm="none"),
-        jwt.encode({"sub": str(user_id)}, SECRET, algorithm="HS256"),  # never expires
+        create_token(user_id, login_id, SECRET, now - timedelta(minutes=15, seconds=1)),  # expired
+        create_token(user_id, login_id, "x" * 32, now),  # signed by someone else
+        create_token(user_id + 1000, login_id, SECRET, now),  # not the user of this login
+        create_token(user_id, login_id + 1000, SECRET, now),  # no such login
+        jwt.encode({**claims, "exp": now + timedelta(hours=1)}, None, algorithm="none"),
+        jwt.encode(claims, SECRET, algorithm="HS256"),  # never expires
+        jwt.encode({"sub": str(user_id), "exp": now + timedelta(hours=1)}, SECRET, algorithm="HS256"),
         "nonsense",
     ]
     for token in bad:
@@ -189,7 +194,7 @@ def test_every_route_needs_a_login_except_these(client):
                 open_routes.add(f"{method} {path}")
     assert open_routes == {"post /register", "post /login", "get /health",
                            "post /forgot-password", "post /reset-password",
-                           "post /register/code"}
+                           "post /register/code", "post /session/refresh"}
 
 
 def test_short_secret_stops_the_start(api_engine):

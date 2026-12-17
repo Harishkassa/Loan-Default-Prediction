@@ -13,6 +13,7 @@ from database_helpers import PASSWORD, migrate, throwaway_schema
 from loan_default.accounts import create_staff_account
 from loan_default.api.deps import get_now
 from loan_default.api.main import create_app
+from loan_default.api.rate_limit import RateLimiter
 from loan_default.predictor import Prediction
 
 
@@ -57,12 +58,12 @@ def mails():
 
 @pytest.fixture
 def client(api_engine, clock, model, mails):
-    app = create_app(api_engine, secret="s" * 32, predictor=model, send_mail=lambda *mail: mails.append(mail))
+    app = create_app(api_engine, secret="s" * 32, predictor=model, send_mail=lambda *mail: mails.append(mail), rate_limiter=RateLimiter())
     app.dependency_overrides[get_now] = lambda: clock.now
     yield TestClient(app)
     with api_engine.begin() as connection:
         connection.execute(text(
-            "TRUNCATE users, password_resets, registration_codes, customer_profiles, loan_applications, predictions, loan_outcomes"
+            "TRUNCATE users, login_sessions, history, password_resets, registration_codes, customer_profiles, loan_applications, predictions, loan_outcomes"
         ))
 
 
