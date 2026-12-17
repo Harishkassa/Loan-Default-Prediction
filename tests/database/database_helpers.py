@@ -8,9 +8,10 @@ from alembic.config import Config
 from sqlalchemy import text
 
 from loan_default.database.connection import database_url, make_engine
-from loan_default.errors import DatabaseConfigError
+from loan_default.errors import ConfigError
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+PASSWORD = "made-up password"  # for every login the tests create
 
 
 def migrate(engine, action, revision):
@@ -27,7 +28,7 @@ def throwaway_schema():
     """An engine that sees one new, empty schema, which is dropped at the end."""
     try:
         url = database_url()
-    except DatabaseConfigError as error:
+    except ConfigError as error:
         pytest.skip(f"no database in this checkout: {error}")
     schema = f"test_{uuid.uuid4().hex[:12]}"
     admin = make_engine(url)

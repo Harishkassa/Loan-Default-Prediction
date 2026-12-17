@@ -5,13 +5,14 @@ import loan_default
 
 MODULES = [
     "constants", "schemas", "errors", "cleaning", "features", "encoding", "bundle",
-    "predictor", "logging_store", "outcomes",
+    "predictor", "loan_rules", "applications", "logging_store", "outcomes",
     "data", "data.ingest", "data.split",
-    "database", "database.connection", "database.tables",
+    "database", "database.connection", "database.tables", "database.old_customers",
+    "database.customers", "auth", "auth.passwords", "auth.tokens", "accounts", "settings",
     "training", "training.train", "training.threshold", "training.evaluate", "training.promote",
     "monitoring", "monitoring.drift",
     "stages",
-    "api", "api.main", "api.routes", "api.deps",
+    "api", "api.main", "api.routes", "api.deps", "api.account_routes", "api.rate_limit", "api.application_routes", "api.team_routes",
 ]
 
 

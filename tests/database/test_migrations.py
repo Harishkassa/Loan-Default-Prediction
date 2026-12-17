@@ -13,3 +13,14 @@ def test_migrations_can_be_undone(empty_engine):
     migrate(empty_engine, command.upgrade, "head")
     migrate(empty_engine, command.downgrade, "base")
     assert describe(empty_engine) == []
+
+
+def test_one_step_back_and_forward_gives_the_same_tables(empty_engine):
+    migrate(empty_engine, command.upgrade, "0001")
+    first = describe(empty_engine)
+    migrate(empty_engine, command.upgrade, "head")
+    latest = describe(empty_engine)
+    migrate(empty_engine, command.downgrade, "0001")
+    assert describe(empty_engine) == first != latest
+    migrate(empty_engine, command.upgrade, "head")
+    assert describe(empty_engine) == latest

@@ -35,6 +35,39 @@ MAX_BATCH_SIZE = 1000
 # Employment_length may be at most Age minus this. In the raw data every real row passes.
 MIN_WORK_START_AGE = 15
 
+# --- Loan rules (docs/Loan_Default_Customer_Flow.md, section 3) -------------
+
+MIN_APPLICANT_AGE = 21
+MAX_APPLICANT_AGE = 100
+MIN_CIBIL, MAX_CIBIL = 300, 900
+Tenure = Literal[6, 12, 24, 36]  # months
+TENURES = get_args(Tenure)
+
+# Lowest CIBIL score for each rating. A guess: our data has no CIBIL scores to test it with.
+CIBIL_BANDS = ((800, "A"), (750, "B"), (700, "C"), (650, "D"), (600, "E"), (550, "F"), (0, "G"))
+# Yearly interest rate (%): about the middle rate of each rating in the training rows.
+INTEREST_RATES = {"A": 7.5, "B": 11.0, "C": 13.5, "D": 15.3, "E": 16.8, "F": 18.4, "G": 20.1}
+
+# Largest loan as a percentage of yearly income, by number of past defaults. More: no loan.
+LOAN_LIMIT_PERCENT = {0: 25, 1: 15, 2: 10}
+# If the model rejects an amount, these smaller ones are tried, in this order.
+SMALLER_LOAN_PERCENTS = (20, 15, 10)
+# From this yearly income the team decides: only 58 of the 32,581 dataset rows are this high.
+REVIEW_FROM_INCOME = 500_000
+# With that income, this CIBIL score and no past default, the team may go up to this share.
+HIGHER_LIMIT_PERCENT = 35
+HIGHER_LIMIT_FROM_CIBIL = 750
+
+OFFER_VALID_DAYS = 7
+WAIT_AFTER_REJECTION_DAYS = 30
+DEFAULT_AFTER_DAYS_LATE = 90  # a default is MORE than this many days late
+
+# Manual review only. The first two are for the indicative score; the model has never seen a
+# credit history under 2 years. The last is the rating already selected for the reviewer.
+INDICATIVE_RATING = "C"
+INDICATIVE_CREDIT_HISTORY = 2
+REVIEW_RATING_WITHOUT_CIBIL = "E"
+
 # --- Raw data (notebooks 01, 02 and 05) ------------------------------------
 
 RAW_COLUMN_NAMES = {
@@ -147,3 +180,6 @@ MODEL_COLUMNS = (
     "age_employment_ratio",
     "income_per_credit_year",
 )
+
+# The bundle the API uses. Promotion and rollback change this, and nothing else.
+LIVE_BUNDLE = "v1"

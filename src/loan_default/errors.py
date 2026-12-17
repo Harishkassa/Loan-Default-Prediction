@@ -26,5 +26,13 @@ class ArtifactLoadError(LoanDefaultError):
     """A model bundle is missing, incomplete, mixed, or built with other library versions."""
 
 
-class DatabaseConfigError(LoanDefaultError):
-    """The database settings in .env are missing or wrong."""
+class ConfigError(LoanDefaultError):
+    """A setting in .env is missing or wrong."""
+
+
+class NotAllowedError(LoanDefaultError):
+    """The request is complete but the loan rules do not allow it now."""
+
+
+class NotFoundError(NotAllowedError):
+    """There is no application with this number."""

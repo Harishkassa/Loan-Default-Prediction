@@ -27,7 +27,7 @@ def test_blank_allowed(field):
 
 
 @pytest.mark.parametrize("field, value", [
-    ("Age", 17), ("Age", 101), ("Age", None),
+    ("Age", 20), ("Age", 101), ("Age", None),
     ("Income", 0), ("Income", float("nan")), ("Income", float("inf")),
     ("Home_ownership", "RENT"), ("Employment_length", -1),
     ("Loan_intent", "Holiday"), ("internal_credit_rating", "H"),

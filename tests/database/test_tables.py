@@ -51,7 +51,8 @@ def test_full_story_is_saved(session, make_profile, make_application):
     session.add(PredictionRecord(application_id=application.id, score=0.35, threshold=0.62,
                                  recommendation="approve", model_version="v1"))
     application.status = "repaid"
-    session.add(LoanOutcome(application_id=application.id, outcome="repaid"))
+    session.add(LoanOutcome(application_id=application.id, source="app", outcome="repaid",
+                            outcome_date=date(2028, 1, 1)))
     session.flush()
     session.expire_all()
 
@@ -98,7 +99,9 @@ def test_application_needs_an_existing_customer(session, make_application):
     ({"offered_amount": 15001}, "offered_amount"),
     ({"offered_amount": None}, "offer_complete"),
     ({"interest_rate": None}, "offer_complete"),
-    ({"status": "running", "accepted_at": None}, "loan_accepted"),
+    ({"status": "running", "loan_start_date": None}, "loan_started"),
+    ({"status": "rejected", "decided_at": None}, "ck_loan_applications_decided"),
+    ({"status": "offered", "decided_at": None}, "ck_loan_applications_decided"),
     ({"status": "approved"}, "status"),
     ({"internal_credit_rating": "H"}, "internal_credit_rating"),
     ({"requested_amount": 0, "offered_amount": None}, "requested_amount|offer_complete"),
@@ -124,7 +127,7 @@ def test_old_dataset_loan_keeps_its_blanks_and_wrong_age(session, make_profile, 
     session.add(make_application(**old, status="repaid", age=144, employment_length=None,
                                  interest_rate=None, cibil_score=None, tenure_months=None,
                                  offered_amount=None, applied_at=None, decided_at=None,
-                                 accepted_at=None))
+                                 loan_start_date=None))
     session.flush()
 
 
@@ -158,8 +161,18 @@ def test_only_a_default_can_be_paid_back_later(session, make_profile, make_appli
     application = make_application(status="repaid")
     session.add(application)
     session.flush()
-    refused(session, LoanOutcome(application_id=application.id, outcome="repaid",
-                                 default_repaid_on=date(2028, 1, 1)), "default_repaid_on")
-    session.add(LoanOutcome(application_id=application.id, outcome="defaulted",
-                            default_repaid_on=date(2028, 1, 1)))
+    known = {"application_id": application.id, "source": "app", "outcome_date": date(2027, 9, 1)}
+    refused(session, LoanOutcome(**known, outcome="repaid", default_repaid_on=date(2028, 1, 1)),
+            "default_repaid_on")
+    session.add(LoanOutcome(**known, outcome="defaulted", default_repaid_on=date(2028, 1, 1)))
     session.flush()
+
+
+def test_new_loan_outcome_needs_its_date(session, make_profile, make_application):
+    session.add(make_profile())
+    session.flush()
+    application = make_application(status="repaid")
+    session.add(application)
+    session.flush()
+    refused(session, LoanOutcome(application_id=application.id, source="app", outcome="repaid"),
+            "ck_loan_outcomes_outcome_date")

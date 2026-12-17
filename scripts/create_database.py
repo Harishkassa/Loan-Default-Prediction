@@ -9,6 +9,7 @@ from alembic.config import Config
 from sqlalchemy import inspect, text
 
 from loan_default.database.connection import database_url, make_engine
+from loan_default.settings import saved_or_new_secret
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -28,6 +29,7 @@ def main() -> None:
 
     engine = make_engine(url)
     command.upgrade(Config(ALEMBIC_INI), "head")
+    saved_or_new_secret("AUTH_SECRET")  # signs the login tokens
     print(f"Database {url.database}: {'already there' if exists else 'created'}")
     print("Tables:", ", ".join(sorted(inspect(engine).get_table_names())))
     engine.dispose()

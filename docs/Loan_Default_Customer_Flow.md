@@ -1,6 +1,6 @@
 # Loan Default Prediction: Customer, Login and Loan Rules
 
-Agreed with the user on 2026-12-16. **Where an older document disagrees, this one wins.** Only steps 1 to 6 (section 8) are built; the customer flow itself is not. **[Proposed]** marks a detail that was suggested and not separately confirmed. Points that still need an answer are in section 10.
+Agreed with the user on 2026-12-16. **Where an older document disagrees, this one wins.** Only steps 1 to 11 (section 8) are built; the customer flow itself is not. **[Proposed]** marks a detail that was suggested and not separately confirmed. Points that still need an answer are in section 10.
 
 ## 1. Flow
 
@@ -69,24 +69,26 @@ The rating comes from the CIBIL score in the same application (without one, from
 - **Counting, everyone:** each default in our own system adds 1, and still counts after it is paid back. What the database says beats what the customer types.
 - If the count is 1 or more, the model's `Default` is Y; otherwise N.
 - **Unpaid default:** while a default in our own system is not paid back, no new loan. The old CSV loans count as finished and are not part of this rule.
-- All of this also applies in manual review.
+- All of this also applies in manual review, with one exception: the 35% limit in 3.6.
 
 ### 3.4 Offer or reject
 
 1. If the request is above the limit, the amount is cut to the limit.
 2. Loan_percent_income is worked out from that amount, and the model scores it.
-3. A score below the bundle threshold (0.62) becomes an offer; 0.62 or more is a rejection.
-4. The requested amount and the offered amount are both saved.
+3. A score below the bundle threshold (0.62) becomes an offer.
+4. At 0.62 or more, smaller amounts are tried: 20%, then 15%, then 10% of income, skipping any that is not below the amount already tried. The first one below 0.62 is offered; if none is, the application is rejected.
+5. The requested amount and the offered amount are both saved.
 
 ### 3.5 Tenure
 
-- One instalment every month, so 12 months = 12 instalments. The first is due one month after the offer is accepted **[Proposed]**.
+- One instalment every month, so 12 months = 12 instalments. The first is due one month after the loan start date **[Proposed]**.
 - The model does not use the tenure: a 6-month and a 36-month loan get the same score, even though longer loans may be riskier.
 - It is saved with every application, so a later retraining could use it.
 
 ### 3.6 Manual review
 
-- **When:** no CIBIL score, or credit history 0. Scores close to 0.62 are added only as a temporary step after drift (section 9). The team decides instead of the model; the limit in 3.3 still applies.
+- **When:** no CIBIL score, credit history 0, or a yearly income of 5,00,000 or more (only 58 of the 32,581 dataset rows are that high, so the model's score is not reliable there; `REVIEW_FROM_INCOME` in `constants.py`). Scores close to 0.62 are added only as a temporary step after drift (section 9). The team decides instead of the model; the limit in 3.3 still applies.
+- **Higher limit:** with a yearly income of 5,00,000 or more, a CIBIL score of 750 or more and 0 past defaults, the team may offer up to 35% of income. The team must enter the amount; if it does not, the offer is cut to 25% as usual. Never more than the customer asked for.
 - **No CIBIL score and the team approves:** the reviewer chooses the rating, with E already selected, and the rate comes from the table in 3.2 (E = 16.8%).
 - **Indicative score for the reviewer:** rating C (and its rate) if there is no CIBIL score, and a history of 2 years (the shortest in the training data) if it is 0. Rating C is used nowhere else. This score must not decide alone.
 
@@ -98,7 +100,7 @@ The rating comes from the CIBIL score in the same application (without one, from
 | offered | valid for 7 days | running (yes), declined (no) or expired (no answer) |
 | rejected | may apply again after 30 days | end |
 | declined, expired | may apply again at once | end |
-| running | loan accepted | repaid or defaulted |
+| running | loan accepted; that day is the loan start date | repaid or defaulted |
 | repaid | fully paid | end |
 | defaulted | an instalment is more than 90 days late | stays a default, even after it is paid back |
 
@@ -112,6 +114,16 @@ The rating comes from the CIBIL score in the same application (without one, from
 | customer | see and edit their own profile, apply, answer an offer, see their own applications and results |
 | team | `/predict`, `/predict_batch`, manual review, entering outcomes |
 | admin | create team accounts |
+
+- **Login:** with the email or the customer ID, plus the password. A login lasts one hour. Login and registration each allow 5 tries a minute from one address; after that the answer is 429 with the seconds to wait.
+- **Registering** needs age 21, the same as applying **[Proposed]**.
+- **The first admin** is created on the computer with `scripts/create_admin.py`.
+- **The team sees** the waiting reviews with the reason, the normal and largest amount, the rough score, and the customer's email and phone, so it can ask for papers such as a salary slip. It also sees running loans and unpaid defaults, without email and phone.
+- **A decision or an outcome cannot be undone** through the API.
+- **Customers see** the status, amounts, rating, rate and dates, not the model's score.
+- **`/predict` and `/predict_batch`** only calculate: nothing is saved and the loan limit is not applied.
+- **The server does not start** if the model bundle is damaged or the library versions differ. `LIVE_BUNDLE` in `constants.py` says which bundle is used.
+- **Email and phone** cannot be edited yet: changing the phone would free the old number for a second account.
 
 ## 4. Database (PostgreSQL 18 everywhere: local, Docker, cloud)
 
@@ -130,13 +142,24 @@ Two supporting tables:
 | `users` | email, phone, password hash, role (customer, team or admin), customer ID | login data stays away from loan data |
 | `predictions` | score, decision, threshold, model version | predictions never mix with real outcomes |
 
+Dates, each stored only for new loans because the CSV has none:
+
+| Column | Meaning | Used for |
+|---|---|---|
+| `applied_at` | the customer applied | monthly drift report |
+| `decided_at` | offered or rejected | 7-day offer, 30-day wait after a rejection |
+| `loan_start_date` | the customer accepted the offer | instalments, 12-month retraining rule |
+| `outcome_date` | repaid or defaulted (in `loan_outcomes`) | when the loan ended |
+
+The planned end is not stored: it is `loan_start_date` plus the tenure.
+
 Values are stored as received, not capped or filled in. The one exception is a wrong Employment_length in the old rows, which is stored as blank (section 5). No Feast, Redis, MongoDB or Airflow. Access is through SQLAlchemy.
 
 ## 5. Old dataset
 
 - The 32,416 rows left after removing duplicates become customers `CUST_000001` to `CUST_032416`. New customers continue from `CUST_032417`.
 - The IDs, emails and phones are made up, so they are for the demo only. The CSV has no IDs, dates or dates of birth; none are invented for dates.
-- Login is created for about 10 demo customers **[Proposed]**.
+- Login is created for 10 demo customers: 4 with 0 past defaults, 3 with 1, 2 with 2, and 1 with blank job years.
 - Their CSV loans count as finished, not running.
 - **Blanks stay blank.** The median and KNN filling is used only for training data. The customer enters missing details when applying (section 3.1).
 - **Date of birth and year of first loan or card:** the CSV has neither, so both are blank until the customer enters them.
@@ -154,6 +177,8 @@ Values are stored as received, not capped or filled in. The one exception is a w
 | `Default` switched from N to Y | 4 of 5,335 decisions change, so the model cannot be relied on for past defaults |
 | Rating taken from a score built without the rating | right 33% of the time; cost Rs. 294,716, so not used |
 | The 25% limit, in the training rows | 14% defaulted with a loan up to 25% of income, 53% above it; 19% of the rows are above it |
+| Trying smaller amounts (5,333 test customers without a past default, asking for 25% of income) | 156 more get an offer, 282 are still rejected. In the test and validation rows, 24 of 93 such customers with a loan that small really defaulted (26%), against 6% of those accepted at 25% |
+| Loans of 25% to 35% of income, rating A or B, income 1,00,000 or more (all rows) | 1 of 34 defaulted; for incomes of 1,50,000 or more there is no such loan, so the 35% limit is not proven by the data |
 | Past defaulters in the training rows | 26% defaulted with a loan up to 15% of income, 37% between 15% and 20% |
 
 **Not testable with this data:** the CIBIL bands, the difference between 1 and 2 past defaults, and people with no credit history, and a credit history of 1 year (the data starts at 2).
@@ -161,7 +186,7 @@ Values are stored as received, not capped or filled in. The one exception is a w
 ## 7. Limits
 
 - CIBIL score and income are typed by the customer. That is fine for a demo; a real lender must verify both.
-- Before any cloud deployment: demo logins off, HTTPS on, and compliance approval for storing phone numbers and applicant data.
+- Before any cloud deployment: demo logins off, HTTPS on, email OTP decided, the try limit checked behind the cloud proxy (it counts per address, in the memory of one server process), and compliance approval for storing phone numbers and applicant data.
 - Forgot-password email is left out of the first version **[Proposed]**.
 
 ## 8. Build order
@@ -170,11 +195,11 @@ Values are stored as received, not capped or filled in. The one exception is a w
 |---|---|
 | 1 to 5 | Done: input checks, features, cleaning, encoding, bundle v1, `predictor.py` with its decision parity test |
 | 6 | Done: the five database tables (`database/tables.py`, created by `scripts/create_database.py`) |
-| 7 | Import the old rows, demo logins and phones |
-| 8 | The rules in section 3: details, rating, limit, offer, status |
-| 9 | Register, login, roles (customer, team, admin), profile edit |
-| 10 | Apply API; `/health`; `/predict` and `/predict_batch` for the team only |
-| 11 | Team review and entering outcomes |
+| 7 | Done: the old rows and 10 demo logins (`scripts/import_old_customers.py`) |
+| 8 | Done: the rules in section 3 (`loan_rules.py` calculates, `applications.py` saves each step; numbers in `constants.py`) |
+| 9 | Done: register, login, roles and profile edit (`accounts.py`, `api/account_routes.py`) |
+| 10 | Done: apply, see own applications, answer an offer (`api/application_routes.py`); `/health`, and `/predict` and `/predict_batch` for the team (`api/routes.py`) |
+| 11 | Done: team review and entering outcomes (`api/team_routes.py`) |
 | 12 | Simple web pages served by FastAPI **[Proposed]** |
 | 13 | Docker |
 | 14 | GitHub Actions and cloud |
@@ -205,13 +230,12 @@ The 6,484 old test rows, and the approved loans used for checking, must stay out
 
 No rule clashes are open.
 
-## 11. To change in the code later (not changed yet)
+## 11. Notes on the code
 
-| Where | Change |
+| Where | Note |
 |---|---|
-| `schemas.py` | Minimum age 18 becomes 21, with its tests |
-| `schemas.py` | A new application form model in which the details in section 3.1 are required. `Applicant` still allows a blank Employment_length, Interest_rate and Loan_percent_income |
-| New rules module | CIBIL to rating to rate, counting defaults, limit, offered amount, status |
-| Loan_percent_income | The rules always calculate it from the offered amount, so `predictor.py` finds nothing to fill |
-| Cleaner | No change. It stays in the bundle because the model was trained with it, but applications reach it with no blanks |
-| `constants.py` | No change to the 18 to 60 range of `is_eligible`: the model was trained with it, and it is not the minimum age to apply |
+| `schemas.py` | Minimum age is 21. `LoanForm` is the customer's form. `Applicant`, for the team's `/predict`, still allows a blank Employment_length, Interest_rate and Loan_percent_income |
+| `predictor.py` | The rules always calculate Loan_percent_income from the cut amount, so it finds nothing to fill |
+| Cleaner | It stays in the bundle because the model was trained with it, but applications reach it with no blanks |
+| `constants.py` | The 18 to 60 range of `is_eligible` stays: the model was trained with it, and it is not the minimum age to apply |
+| Outcomes | A default can be entered only from the day it is possible: more than 90 days after the first instalment |

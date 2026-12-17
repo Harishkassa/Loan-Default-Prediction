@@ -1,16 +1,68 @@
 """Pydantic request and response models for the API."""
-from typing import Literal
+import re
+from datetime import date, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    StrictBool,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from loan_default.constants import (
+    MAX_APPLICANT_AGE,
     MAX_BATCH_SIZE,
+    MAX_CIBIL,
+    MIN_APPLICANT_AGE,
+    MIN_CIBIL,
     MIN_WORK_START_AGE,
     CreditRating,
     DefaultFlag,
     HomeOwnership,
     LoanIntent,
+    Tenure,
 )
+from loan_default.database.tables import LoanApplication, PredictionRecord, User
+from loan_default.loan_rules import (
+    add_months,
+    first_possible_default,
+    loan_limit,
+    may_apply_again_at,
+    offer_ends_at,
+    review_reasons,
+    team_loan_limit,
+)
+
+
+def _rounded(value: float) -> float:
+    value = round(value, 2)
+    if value <= 0:
+        raise ValueError("is too small")
+    return value
+
+
+def _indian_mobile(value: str) -> str:
+    digits = re.sub(r"[\s-]", "", value)
+    digits = re.sub(r"^(\+91|0)", "", digits)
+    if not re.fullmatch(r"[6-9][0-9]{9}", digits):
+        raise ValueError("must be a 10-digit Indian mobile number")
+    return digits
+
+
+Money = Annotated[float, Field(gt=0, le=1e9), AfterValidator(_rounded)]
+JobYears = Annotated[
+    float, Field(ge=0, le=MAX_APPLICANT_AGE), AfterValidator(lambda years: round(years, 1))
+]
+Email = Annotated[EmailStr, AfterValidator(str.lower)]
+Phone = Annotated[str, AfterValidator(_indian_mobile)]
+Password = Annotated[SecretStr, Field(min_length=8, max_length=128)]
 
 
 class Applicant(BaseModel):
@@ -19,7 +71,7 @@ class Applicant(BaseModel):
     # Unknown fields are refused: a misspelled optional field would otherwise count as blank.
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    Age: int = Field(ge=18, le=100)
+    Age: int = Field(ge=MIN_APPLICANT_AGE, le=MAX_APPLICANT_AGE)
     Income: float = Field(gt=0)
     Home_ownership: HomeOwnership
     Employment_length: float | None = Field(default=None, ge=0)
@@ -48,12 +100,231 @@ class Applicant(BaseModel):
         return value
 
 
+class LoanForm(BaseModel):
+    """What a customer fills in for each loan. Everything else comes from their profile."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    loan_amount: Money
+    loan_intent: LoanIntent
+    tenure_months: Tenure
+    income: Money = Field(description="Yearly, confirmed for every loan.")
+    employment_length: JobYears = Field(description="Years; 0 if none.")
+    cibil_score: int | None = Field(default=None, ge=MIN_CIBIL, le=MAX_CIBIL)
+    no_cibil_score: bool = Field(default=False, description="'Mere paas CIBIL score nahi hai'.")
+
+    @model_validator(mode="after")
+    def score_or_no_score(self) -> "LoanForm":
+        # A forgotten score must not look like "I have none".
+        if (self.cibil_score is None) != self.no_cibil_score:
+            raise ValueError("give a CIBIL score, or choose that you have none, not both")
+        return self
+
+
+class RegisterForm(BaseModel):
+    """A new customer's login and lasting details."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    email: Email
+    password: Password
+    phone: Phone
+    date_of_birth: date
+    home_ownership: HomeOwnership
+    employment_length: JobYears = Field(description="Years; 0 if none.")
+    income: Money = Field(description="Yearly.")
+    first_credit_year: int | None = Field(default=None, description="Of the first loan or card.")
+    never_had_credit: bool = Field(default=False, description="'Kabhi nahi liya'.")
+    defaulted_before: bool
+
+    @model_validator(mode="after")
+    def year_or_never(self) -> "RegisterForm":
+        if (self.first_credit_year is None) != self.never_had_credit:
+            raise ValueError("give the year of your first loan or card, or choose never, not both")
+        return self
+
+
+class ProfileEdit(BaseModel):
+    """Only the fields that are sent are changed. Nothing can be made blank again."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    date_of_birth: date = None
+    home_ownership: HomeOwnership = None
+    employment_length: JobYears = None
+    income: Money = None
+    first_credit_year: int = None
+    never_had_credit: bool = None
+
+    @model_validator(mode="after")
+    def year_or_never(self) -> "ProfileEdit":
+        if self.first_credit_year is not None and self.never_had_credit:
+            raise ValueError("give the year of your first loan or card, or choose never, not both")
+        return self
+
+
+class TeamAccountForm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: Email
+    password: Password
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+
+
+class AccountResponse(BaseModel):
+    """A login, without its password hash."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    email: str
+    phone: str | None
+    role: str
+    customer_id: str | None
+
+
+class ProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    customer_id: str
+    version: int
+    date_of_birth: date | None
+    home_ownership: str
+    employment_length: float | None
+    income: float
+    first_credit_year: int | None
+    never_had_credit: bool
+    defaulted_before: bool
+
+
+class OfferAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    accept: StrictBool
+
+
+class ApplicationResponse(BaseModel):
+    """What the customer may see. The model's score is for the team only."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    status: str
+    loan_intent: str
+    tenure_months: int | None
+    cibil_score: int | None
+    internal_credit_rating: str | None
+    interest_rate: float | None
+    requested_amount: float
+    offered_amount: float | None
+    applied_at: datetime | None
+    decided_at: datetime | None
+    loan_start_date: date | None
+    offer_ends_at: datetime | None = None  # only while the offer waits for an answer
+    may_apply_again_at: datetime | None = None  # only after a rejection
+
+    @classmethod
+    def from_application(cls, application: LoanApplication) -> "ApplicationResponse":
+        response = cls.model_validate(application)
+        if application.status == "offered":
+            response.offer_ends_at = offer_ends_at(application.decided_at)
+        elif application.status == "rejected":
+            response.may_apply_again_at = may_apply_again_at(application.decided_at)
+        return response
+
+
+class ReviewForm(BaseModel):
+    """The team's decision on a manual review."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    approve: StrictBool
+    rating: CreditRating | None = Field(
+        default=None, description="Only if there is no CIBIL score. E if left out."
+    )
+    amount: Money | None = Field(
+        default=None, description="Up to largest_amount. The normal amount if left out."
+    )
+
+    @model_validator(mode="after")
+    def details_only_for_an_approval(self) -> "ReviewForm":
+        if not self.approve and (self.rating is not None or self.amount is not None):
+            raise ValueError("rating and amount are only for an approval")
+        return self
+
+
+class OutcomeForm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: Literal["repaid", "defaulted"]
+    outcome_date: date
+
+
+class DefaultRepaidForm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    repaid_on: date
+
+
+class TeamApplicationResponse(ApplicationResponse):
+    customer_id: str
+
+
+class ReviewResponse(TeamApplicationResponse):
+    """Everything the team needs to decide, and to ask the customer for papers."""
+
+    email: str = ""
+    phone: str = ""
+    age: int
+    income: float
+    home_ownership: str
+    employment_length: float
+    credit_history_length: int
+    past_defaults: int
+    reasons: list[str] = []
+    normal_amount: float = 0
+    largest_amount: float = 0
+    rough_score: float = Field(
+        default=0, description="The model's score for the normal amount. It must not decide alone."
+    )
+    threshold: float = 0
+
+    @classmethod
+    def from_review(
+        cls, application: LoanApplication, prediction: PredictionRecord, customer: User
+    ) -> "ReviewResponse":
+        response = cls.from_application(application)
+        response.email, response.phone = customer.email, customer.phone
+        requested, income = application.requested_amount, application.income
+        cibil, defaults = application.cibil_score, application.past_defaults
+        response.reasons = review_reasons(income, application.credit_history_length, cibil)
+        response.normal_amount = min(requested, loan_limit(income, defaults))
+        response.largest_amount = min(requested, team_loan_limit(income, defaults, cibil))
+        response.rough_score, response.threshold = prediction.score, prediction.threshold
+        return response
+
+
+class OpenLoanResponse(TeamApplicationResponse):
+    planned_end_date: date | None = None
+    earliest_default_date: date | None = None
+
+    @classmethod
+    def from_loan(cls, application: LoanApplication) -> "OpenLoanResponse":
+        response = cls.from_application(application)
+        start = application.loan_start_date
+        response.planned_end_date = add_months(start, application.tenure_months)
+        response.earliest_default_date = first_possible_default(start)
+        return response
+
+
 class PredictResponse(BaseModel):
     score: float = Field(ge=0, le=1, description="Risk ranking, not a true probability.")
     recommendation: Literal["approve", "reject"]
     model_version: str
     threshold: float
-    request_id: str
 
 
 class BatchRequest(BaseModel):
@@ -65,6 +336,5 @@ class BatchResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    status: str
-    model_version: str | None
-    loaded: bool
+    status: Literal["ok"]
+    model_version: str

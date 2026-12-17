@@ -26,6 +26,10 @@ from loan_default.constants import (
     CREDIT_RATING_VALUES,
     HOME_OWNERSHIP_VALUES,
     LOAN_INTENT_VALUES,
+    MAX_CIBIL,
+    MIN_APPLICANT_AGE,
+    MIN_CIBIL,
+    TENURES,
 )
 
 ROLES = ("customer", "team", "admin")
@@ -36,9 +40,6 @@ STATUSES = (
 # A customer can have only one application in any of these.
 OPEN_STATUSES = ("manual_review", "offered", "running")
 OUTCOMES = ("repaid", "defaulted")
-TENURES = (6, 12, 24, 36)  # months
-MIN_APPLICANT_AGE = 21
-MIN_CIBIL, MAX_CIBIL = 300, 900
 
 # The old dataset takes CUST_000001 to CUST_032416.
 FIRST_NEW_CUSTOMER_NUMBER = 32417
@@ -164,7 +165,9 @@ class LoanApplication(Base):
     # Dates stay blank for old loans: the dataset has none.
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The day the customer accepted the offer. Instalments and the 12-month retraining rule count
+    # from it; the end date is this plus tenure_months, so it is not stored.
+    loan_start_date: Mapped[date | None]
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
 
     __table_args__ = (
@@ -197,14 +200,17 @@ class LoanApplication(Base):
         ),
         CheckConstraint(
             "source = 'csv' OR status NOT IN ('offered', 'running', 'repaid', 'defaulted')"
-            " OR (offered_amount IS NOT NULL AND interest_rate IS NOT NULL"
-            " AND decided_at IS NOT NULL)",
+            " OR (offered_amount IS NOT NULL AND interest_rate IS NOT NULL)",
             name="offer_complete",
+        ),
+        # The 7-day offer and the 30-day wait after a rejection count from decided_at.
+        CheckConstraint(
+            "source = 'csv' OR status = 'manual_review' OR decided_at IS NOT NULL", name="decided"
         ),
         CheckConstraint(
             "source = 'csv' OR status NOT IN ('running', 'repaid', 'defaulted')"
-            " OR accepted_at IS NOT NULL",
-            name="loan_accepted",
+            " OR loan_start_date IS NOT NULL",
+            name="loan_started",
         ),
         _one_of("tenure_months", TENURES),
         _one_of("home_ownership", HOME_OWNERSHIP_VALUES),
@@ -244,8 +250,9 @@ class LoanOutcome(Base):
     application_id: Mapped[int] = mapped_column(
         ForeignKey("loan_applications.id"), primary_key=True, autoincrement=False
     )
+    source: Mapped[str] = mapped_column(String(10))  # same as the application's
     outcome: Mapped[str] = mapped_column(String(10))
-    outcome_date: Mapped[date | None]  # blank for old loans
+    outcome_date: Mapped[date | None]  # blank only for old loans
     # Blank on a default = still unpaid. Old dataset loans are blank too, but count as finished.
     default_repaid_on: Mapped[date | None]
     recorded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -255,5 +262,7 @@ class LoanOutcome(Base):
         CheckConstraint(
             "default_repaid_on IS NULL OR outcome = 'defaulted'", name="default_repaid_on"
         ),
+        CheckConstraint("source = 'csv' OR outcome_date IS NOT NULL", name="outcome_date"),
+        _one_of("source", SOURCES),
         _one_of("outcome", OUTCOMES),
     )

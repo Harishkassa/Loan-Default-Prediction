@@ -75,8 +75,8 @@ def test_one_by_one_equals_batch(predictor, applicants):
 
 
 def test_checked_applicant_is_accepted_and_not_changed(predictor, applicants):
-    applicants[0].update(Employment_length=None, loan_reference="L-1")
-    person = Applicant(**applicants[0]).model_dump()
+    applicants[1].update(Employment_length=None, loan_reference="L-1")
+    person = Applicant(**applicants[1]).model_dump()
     before = dict(person)
     assert len(predictor.predict([person])) == 1
     assert person == before

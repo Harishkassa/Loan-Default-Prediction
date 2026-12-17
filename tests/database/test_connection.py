@@ -1,7 +1,7 @@
 import pytest
 
 from loan_default.database.connection import SETTINGS, database_url
-from loan_default.errors import DatabaseConfigError
+from loan_default.errors import ConfigError
 
 
 @pytest.fixture
@@ -31,10 +31,10 @@ def test_environment_variable_wins(env_file, monkeypatch):
 
 
 def test_blank_password_is_named(env_file):
-    with pytest.raises(DatabaseConfigError, match="DB_PASSWORD"):
+    with pytest.raises(ConfigError, match="DB_PASSWORD"):
         database_url(env_file(DB_PASSWORD=""))
 
 
 def test_port_must_be_a_number(env_file):
-    with pytest.raises(DatabaseConfigError, match="DB_PORT"):
+    with pytest.raises(ConfigError, match="DB_PORT"):
         database_url(env_file(DB_PORT="abc"))
