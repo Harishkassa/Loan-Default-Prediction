@@ -1,6 +1,6 @@
 # Loan Default Prediction: Customer, Login and Loan Rules
 
-Agreed with the user on 2026-12-16. **Where an older document disagrees, this one wins.** Only steps 1 to 11 (section 8) are built; the customer flow itself is not. **[Proposed]** marks a detail that was suggested and not separately confirmed. Points that still need an answer are in section 10.
+Agreed with the user on 2026-12-16. **Where an older document disagrees, this one wins.** Steps 1 to 12 (section 8) are built. **[Proposed]** marks a detail that was suggested and not separately confirmed. Points that still need an answer are in section 10.
 
 ## 1. Flow
 
@@ -119,6 +119,7 @@ The rating comes from the CIBIL score in the same application (without one, from
 - **Registering** needs age 21, the same as applying **[Proposed]**.
 - **The first admin** is created on the computer with `scripts/create_admin.py`.
 - **The team sees** the waiting reviews with the reason, the normal and largest amount, the rough score, and the customer's email and phone, so it can ask for papers such as a salary slip. It also sees running loans and unpaid defaults, without email and phone.
+- **On the web page** the login is kept only until the browser tab is closed.
 - **A decision or an outcome cannot be undone** through the API.
 - **Customers see** the status, amounts, rating, rate and dates, not the model's score.
 - **`/predict` and `/predict_batch`** only calculate: nothing is saved and the loan limit is not applied.
@@ -200,7 +201,7 @@ Values are stored as received, not capped or filled in. The one exception is a w
 | 9 | Done: register, login, roles and profile edit (`accounts.py`, `api/account_routes.py`) |
 | 10 | Done: apply, see own applications, answer an offer (`api/application_routes.py`); `/health`, and `/predict` and `/predict_batch` for the team (`api/routes.py`) |
 | 11 | Done: team review and entering outcomes (`api/team_routes.py`) |
-| 12 | Simple web pages served by FastAPI **[Proposed]** |
+| 12 | Done: one web page at `/` for customers, the team and admins (`web/`, served by `api/pages.py`). Plain HTML and JavaScript, no new library |
 | 13 | Docker |
 | 14 | GitHub Actions and cloud |
 | 15 | Hydra and DVC |

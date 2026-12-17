@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loan application</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <strong>Loan application</strong>
+    <nav id="tabs" aria-label="Pages"></nav>
+    <div id="account"></div>
+  </header>
+  <p id="notice" role="status" hidden></p>
+  <main id="main"><p>Loading…</p></main>
+  <dialog id="confirm">
+    <p id="question"></p>
+    <form method="dialog">
+      <button value="no" class="plain">Go back</button>
+      <button value="yes" id="confirm-yes">Yes</button>
+    </form>
+  </dialog>
+  <noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

@@ -12,7 +12,7 @@ MODULES = [
     "training", "training.train", "training.threshold", "training.evaluate", "training.promote",
     "monitoring", "monitoring.drift",
     "stages",
-    "api", "api.main", "api.routes", "api.deps", "api.account_routes", "api.rate_limit", "api.application_routes", "api.team_routes",
+    "api", "api.main", "api.routes", "api.deps", "api.account_routes", "api.rate_limit", "api.application_routes", "api.team_routes", "api.pages",
 ]
 
 

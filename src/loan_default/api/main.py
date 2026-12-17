@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException
 
 from loan_default.api.account_routes import router as account_routes
 from loan_default.api.application_routes import router as application_routes
+from loan_default.api.pages import add_pages
 from loan_default.api.rate_limit import RateLimiter
 from loan_default.api.routes import router as model_routes
 from loan_default.api.team_routes import router as team_routes
@@ -47,6 +48,7 @@ def create_app(
     app.include_router(application_routes)
     app.include_router(team_routes)
     app.include_router(model_routes)
+    add_pages(app)
     app.add_exception_handler(RequestValidationError, _wrong_form)
     app.add_exception_handler(InvalidInputError, _wrong_value)
     app.add_exception_handler(CleaningError, _wrong_value)
