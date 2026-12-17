@@ -1,4 +1,5 @@
-# Runs on every push and pull request: all tests, and a check that the Docker image can be built.
+# Runs on every push and pull request: all tests and, if they pass, a check that the Docker image
+# can be built.
 #
 # GitHub has no data and no model (they stay out of Git), so the tests that need them are skipped
 # here and the list of skipped tests says so. Run the full tests on your own computer too.
@@ -54,6 +55,7 @@ jobs:
         run: pytest -rs
 
   docker:
+    needs: tests  # no image if a test fails
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
