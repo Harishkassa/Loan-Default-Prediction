@@ -5,7 +5,7 @@ import pytest
 
 from loan_default.constants import FEATURE_COLUMNS
 from loan_default.errors import InvalidInputError
-from loan_default.features import build_features
+from loan_default.ml.features import build_features
 
 PROCESSED = Path(__file__).resolve().parents[2] / "data" / "processed"
 

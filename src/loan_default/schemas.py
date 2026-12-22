@@ -1,6 +1,6 @@
-"""Pydantic request and response models for the API."""
+"""The forms people send, checked by Pydantic. They need nothing but constants.py."""
 import re
-from datetime import date, datetime
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -20,26 +20,16 @@ from loan_default.constants import (
     MAX_APPLICANT_AGE,
     MAX_BATCH_SIZE,
     MAX_CIBIL,
+    MAX_PASSWORD,
     MIN_APPLICANT_AGE,
     MIN_CIBIL,
+    MIN_PASSWORD,
     MIN_WORK_START_AGE,
     CreditRating,
     DefaultFlag,
     HomeOwnership,
     LoanIntent,
     Tenure,
-)
-from loan_default.database.tables import HistoryEntry, LoanApplication, PredictionRecord, User
-from loan_default.loan_rules import (
-    add_months,
-    first_possible_default,
-    loan_limit,
-    may_apply_again_at,
-    money_ready_at,
-    offer_ends_at,
-    receive_before,
-    review_reasons,
-    team_loan_limit,
 )
 
 
@@ -64,7 +54,7 @@ JobYears = Annotated[
 ]
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 Phone = Annotated[str, AfterValidator(_indian_mobile)]
-Password = Annotated[SecretStr, Field(min_length=8, max_length=128)]
+Password = Annotated[SecretStr, Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)]
 
 
 class Applicant(BaseModel):
@@ -183,6 +173,22 @@ class TeamAccountForm(BaseModel):
     password: Password
 
 
+class AccountChange(BaseModel):
+    """Send only what changes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account: str = Field(min_length=1, max_length=254, description="Customer ID or email.")
+    active: bool | None = Field(None, description="false switches the account off.")
+    role: Literal["team", "admin"] | None = None
+
+    @model_validator(mode="after")
+    def _something_changes(self) -> "AccountChange":
+        if self.active is None and self.role is None:
+            raise ValueError("Say what to change: active or role")
+        return self
+
+
 class ForgotPasswordForm(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -197,16 +203,6 @@ class ResetPasswordForm(BaseModel):
     new_password: Password
 
 
-class MessageResponse(BaseModel):
-    message: str
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    session_id: int = Field(description="Needed for POST /session/refresh.")
-    token_type: Literal["bearer"] = "bearer"
-
-
 class RefreshForm(BaseModel):
     """Says which login to refresh: another browser tab may have logged in as someone else."""
 
@@ -215,85 +211,10 @@ class RefreshForm(BaseModel):
     session_id: int = Field(ge=1, le=2**31 - 1)
 
 
-class HistoryResponse(BaseModel):
-    happened_at: datetime
-    who: str | None  # blank = a script on the server
-    action: str
-    subject: str
-    details: str | None
-
-    @classmethod
-    def from_entry(cls, entry: HistoryEntry, email: str | None) -> "HistoryResponse":
-        return cls(
-            happened_at=entry.happened_at, who=email, action=entry.action,
-            subject=entry.subject, details=entry.details,
-        )
-
-
-class AccountResponse(BaseModel):
-    """A login, without its password hash."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    email: str
-    phone: str | None
-    role: str
-    customer_id: str | None
-
-
-class ProfileResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    customer_id: str
-    version: int
-    date_of_birth: date | None
-    home_ownership: str
-    employment_length: float | None
-    income: float
-    first_credit_year: int | None
-    never_had_credit: bool
-    defaulted_before: bool
-
-
 class OfferAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     accept: StrictBool
-
-
-class ApplicationResponse(BaseModel):
-    """What the customer may see. The model's score is for the team only."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    status: str
-    loan_intent: str
-    tenure_months: int | None
-    cibil_score: int | None
-    internal_credit_rating: str | None
-    interest_rate: float | None
-    requested_amount: float
-    offered_amount: float | None
-    applied_at: datetime | None
-    decided_at: datetime | None
-    loan_start_date: date | None
-    offer_ends_at: datetime | None = None  # only while the offer waits for an answer
-    may_apply_again_at: datetime | None = None  # only after a rejection
-    money_ready_at: datetime | None = None  # these two only while the money is not received
-    receive_before: datetime | None = None
-
-    @classmethod
-    def from_application(cls, application: LoanApplication) -> "ApplicationResponse":
-        response = cls.model_validate(application)
-        if application.status == "offered":
-            response.offer_ends_at = offer_ends_at(application.decided_at)
-        elif application.status == "rejected":
-            response.may_apply_again_at = may_apply_again_at(application.decided_at)
-        elif application.status == "accepted":
-            response.money_ready_at = money_ready_at(application.accepted_at)
-            response.receive_before = receive_before(application.accepted_at)
-        return response
 
 
 class ReviewForm(BaseModel):
@@ -329,75 +250,5 @@ class DefaultRepaidForm(BaseModel):
     repaid_on: date
 
 
-class TeamApplicationResponse(ApplicationResponse):
-    customer_id: str
-
-
-class ReviewResponse(TeamApplicationResponse):
-    """Everything the team needs to decide, and to ask the customer for papers."""
-
-    email: str = ""
-    phone: str = ""
-    age: int
-    income: float
-    home_ownership: str
-    employment_length: float
-    credit_history_length: int
-    past_defaults: int
-    reasons: list[str] = []
-    normal_amount: float = 0
-    largest_amount: float = 0
-    rough_score: float = Field(
-        default=0, description="The model's score for the normal amount. It must not decide alone."
-    )
-    threshold: float = 0
-
-    @classmethod
-    def from_review(
-        cls, application: LoanApplication, prediction: PredictionRecord, customer: User
-    ) -> "ReviewResponse":
-        response = cls.from_application(application)
-        response.email, response.phone = customer.email, customer.phone
-        requested, income = application.requested_amount, application.income
-        cibil, defaults = application.cibil_score, application.past_defaults
-        response.reasons = review_reasons(income, application.credit_history_length, cibil)
-        response.normal_amount = min(requested, loan_limit(income, defaults))
-        response.largest_amount = min(requested, team_loan_limit(income, defaults, cibil))
-        response.rough_score, response.threshold = prediction.score, prediction.threshold
-        return response
-
-
-class OpenLoanResponse(TeamApplicationResponse):
-    email: str = ""
-    phone: str = ""
-    planned_end_date: date | None = None
-    earliest_default_date: date | None = None
-
-    @classmethod
-    def from_loan(cls, application: LoanApplication, customer: User) -> "OpenLoanResponse":
-        response = cls.from_application(application)
-        response.email, response.phone = customer.email, customer.phone
-        start = application.loan_start_date
-        response.planned_end_date = add_months(start, application.tenure_months)
-        response.earliest_default_date = first_possible_default(start)
-        return response
-
-
-class PredictResponse(BaseModel):
-    score: float = Field(ge=0, le=1, description="Risk ranking, not a true probability.")
-    recommendation: Literal["approve", "reject"]
-    model_version: str
-    threshold: float
-
-
 class BatchRequest(BaseModel):
     applicants: list[Applicant] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
-
-
-class BatchResponse(BaseModel):
-    results: list[PredictResponse]
-
-
-class HealthResponse(BaseModel):
-    status: Literal["ok"]
-    model_version: str

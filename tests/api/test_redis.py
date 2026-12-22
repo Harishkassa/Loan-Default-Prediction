@@ -1,13 +1,20 @@
-"""The try limit in Redis and the email queue. Uses its own database number in the real Redis."""
+"""The try limit, the codes and the email queue. Uses its own database number in the real Redis."""
 import smtplib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Barrier
 
 import pytest
+from database_helpers import PASSWORD
 from redis import Redis, RedisError
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
-from loan_default import mail_queue
-from loan_default.api.rate_limit import RedisRateLimiter
-from loan_default.redis_connection import redis_url
+from loan_default.api.rate_limit import RateLimiter, RedisRateLimiter
+from loan_default.errors import InvalidInputError
+from loan_default.messaging import mail_queue
+from loan_default.messaging.redis_connection import ERROR_COUNT, redis_url
+from loan_default.services.email_codes import EmailCodes
 
 MAIL = ("ravi@example.com", "Your code", "Your code is AAAA-2222")
 KEY = ("/login", "10.0.0.1")
@@ -26,7 +33,7 @@ def redis():
 
 @pytest.fixture
 def dead_redis():
-    return Redis(port=1, socket_connect_timeout=0.2)
+    return Redis(port=1, socket_connect_timeout=0.2, retry=Retry(NoBackoff(), 0))  # as in the app
 
 
 # --- The try limit ----------------------------------------------------------------
@@ -57,7 +64,129 @@ def test_without_redis_the_limit_still_works(client, dead_redis, caplog):
     client.app.state.rate_limiter = RedisRateLimiter(dead_redis)
     form = {"username": "x@example.com", "password": "wrong password"}
     assert [client.post("/login", data=form).status_code for _ in range(6)] == [401] * 5 + [429]
+    assert [client.post("/register", json={}).status_code for _ in range(6)] == [422] * 5 + [429]
     assert "counted here" in caplog.text
+
+
+def test_wrong_passwords_are_counted_in_redis_without_the_name(client, customer, redis):
+    client.app.state.rate_limiter = RedisRateLimiter(redis)
+    form = {"username": EMAIL, "password": "wrong password"}
+    client.post("/login", data=form)
+    (key,) = redis.keys("tries:wrong-passwords*")
+    assert "ravi" not in key and 890 < redis.ttl(key) <= 900
+    client.post("/login", data={**form, "password": PASSWORD})
+    assert not redis.keys("tries:wrong-passwords*")
+
+
+def test_unexpected_errors_are_counted_for_the_alert(client, redis, dead_redis):
+    @client.app.get("/broken")
+    def broken():
+        raise RuntimeError
+
+    for used in (redis, redis, dead_redis, None):
+        client.app.state.redis = used
+        assert client.get("/broken").status_code == 500
+    client.app.state.redis = redis
+    assert client.get("/nothing-here").status_code == 404
+    assert redis.get(ERROR_COUNT) == "2" and redis.ttl(ERROR_COUNT) > 0
+
+
+# --- One-time codes ---------------------------------------------------------------
+
+EMAIL = "ravi@example.com"
+
+
+@pytest.fixture
+def codes(redis):
+    return EmailCodes(redis)
+
+
+def is_accepted(codes, code, purpose="reset", email=EMAIL):
+    try:
+        with codes.use(purpose, email, code):
+            return True
+    except InvalidInputError:
+        return False
+
+
+def test_code_works_once_and_only_where_it_belongs(codes, redis):
+    code = codes.new("reset", EMAIL)
+    assert not is_accepted(codes, code, purpose="register")
+    assert not is_accepted(codes, code, email="sita@example.com")
+    assert is_accepted(codes, code) and not is_accepted(codes, code)
+    assert not redis.exists(f"code:reset:{EMAIL}")
+
+
+def test_redis_ends_a_code_after_five_minutes_and_the_wait_after_one(codes, redis):
+    code = codes.new("reset", EMAIL)
+    assert 295 < redis.ttl(f"code:reset:{EMAIL}") <= 300
+    assert 55 < redis.ttl(f"code-wait:reset:{EMAIL}") <= 60
+    assert codes.new("reset", EMAIL) is None
+    redis.pexpire(f"code:reset:{EMAIL}", 1)
+    assert not is_accepted(codes, code)
+
+
+def test_new_code_replaces_the_old_one(codes, redis):
+    old = codes.new("reset", EMAIL)
+    redis.delete(f"code-wait:reset:{EMAIL}")  # a minute later
+    new = codes.new("reset", EMAIL)
+    assert not is_accepted(codes, old) and is_accepted(codes, new)
+
+
+def test_code_comes_back_for_the_rest_of_its_time_if_the_work_fails(codes, redis):
+    code = codes.new("reset", EMAIL)
+    redis.expire(f"code:reset:{EMAIL}", 100)
+    with pytest.raises(ZeroDivisionError), codes.use("reset", EMAIL, code):
+        assert not is_accepted(codes, code)  # nobody else can use it meanwhile
+        1 / 0
+    assert 95 < redis.ttl(f"code:reset:{EMAIL}") <= 100
+    assert is_accepted(codes, code)
+
+
+def test_same_code_twice_at_the_same_moment_works_once(codes):
+    code, start = codes.new("reset", EMAIL), Barrier(8)
+
+    def click(_):
+        start.wait()
+        return is_accepted(codes, code)
+
+    with ThreadPoolExecutor(8) as pool:
+        assert sum(pool.map(click, range(8))) == 1
+
+
+def test_two_requests_at_the_same_moment_make_one_code(codes):
+    start = Barrier(8)
+
+    def click(_):
+        start.wait()
+        return codes.new("reset", EMAIL)
+
+    with ThreadPoolExecutor(8) as pool:
+        assert sum(code is not None for code in pool.map(click, range(8))) == 1
+
+
+def test_code_that_was_never_sent_can_be_replaced_at_once(codes):
+    codes.new("reset", EMAIL)
+    codes.forget("reset", EMAIL)
+    assert codes.new("reset", EMAIL) is not None
+
+
+def test_without_redis_codes_stop_but_logins_work(client, customer, new_customer, dead_redis, mails, caplog):
+    before = len(mails)
+    for codes in (EmailCodes(dead_redis), None):  # down, or not set up at all
+        client.app.state.codes = codes
+        client.app.state.rate_limiter = RateLimiter()
+        for path, form in {
+            "/register/code": new_customer,
+            "/register": {**new_customer, "code": "AAAA-2222"},
+            "/forgot-password": {"email": EMAIL},
+            "/reset-password": {"email": EMAIL, "code": "AAAA-2222", "new_password": "another password"},
+        }.items():
+            answer = client.post(path, json=form)
+            assert answer.status_code == 503 and "Codes by email" in answer.json()["detail"][0]["message"]
+        login = {"username": EMAIL, "password": PASSWORD}
+        assert client.post("/login", data=login).status_code == 200
+    assert len(mails) == before and "ravi" not in caplog.text
 
 
 # --- The email queue --------------------------------------------------------------

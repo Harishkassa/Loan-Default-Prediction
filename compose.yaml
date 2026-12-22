@@ -1,31 +1,50 @@
-# The API, the email worker and Redis. Docker Desktop must be running.
+# The whole app: API, email worker, PostgreSQL, Redis, daily backups and alerts.
+# Docker Desktop must be running.
 #
-#   docker compose up -d --build     everything; the page opens at http://127.0.0.1:8080
-#   docker compose up -d redis       only Redis, for an API started without Docker
+#   docker compose up -d --build        everything; the page opens at http://127.0.0.1:8080
+#   docker compose up -d db redis       only what an API started without Docker needs
 #
-# PostgreSQL is not here: the containers use the one on this computer (the DB_ settings in .env).
-# Only this computer can reach the ports.
+# Settings come from .env. Each container gets only the passwords it needs, as files in
+# /run/secrets; .env itself is never inside. Only this computer can reach the ports.
 name: loan-default
+
+x-logs: &logs  # kept on disk, at most 50 MB per container: docker compose logs api
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
 
 x-app: &app
   build: .
   image: loan-default
-  environment:
-    # These win over .env, which is written for an API outside Docker.
-    DB_HOST: host.docker.internal
-    REDIS_HOST: redis
-    REDIS_PORT: "6379"
-  extra_hosts: ["host.docker.internal:host-gateway"]  # Docker on Linux does not know this name
-  depends_on: [redis]
   restart: unless-stopped
+  logging: *logs
+
+x-settings: &settings
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: ${DB_NAME:-loan_default}
+  DB_USER: ${DB_USER:-postgres}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-}
+  SMTP_USER: ${SMTP_USER:-}
 
 services:
   api:
     <<: *app
+    environment:
+      <<: *settings
+      # The proxy whose X-Forwarded-For header is believed. Without a proxy nobody may set it, and
+      # all visitors have the address of Docker's own network (see api/rate_limit.py).
+      FORWARDED_ALLOW_IPS: ${TRUSTED_PROXY:-127.0.0.1}
+    secrets: [db_password, auth_secret, redis_password, smtp_password]
     ports: ["127.0.0.1:8080:8000"]
     volumes:
-      - ./.env:/app/.env:ro
       - ./artifacts/bundles:/app/artifacts/bundles:ro
+      - ./configs:/app/configs:ro  # live_model.txt: a new live model needs only a restart
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
       interval: 30s
@@ -35,16 +54,94 @@ services:
 
   worker:
     <<: *app
+    environment: *settings
     # One email at a time: a few customers do not need more, and it saves memory.
-    command: ["celery", "-A", "loan_default.mail_queue", "worker", "-l", "info", "--pool", "solo"]
-    volumes: ["./.env:/app/.env:ro"]
+    command: ["celery", "-A", "loan_default.messaging.mail_queue", "worker", "-l", "info", "--pool", "solo"]
+    secrets: [redis_password, smtp_password]
+    depends_on:
+      redis: {condition: service_healthy}
 
-  # The try limit and the queue of emails. Nothing is written to disk, because waiting emails
-  # contain one-time codes: a restart empties it, and nothing important is lost.
+  # Emails ALERT_EMAIL when something breaks, and again when it works.
+  watch:
+    <<: *app
+    command: ["python", "-m", "loan_default.monitoring.watch"]
+    environment:
+      <<: *settings
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      API_ADDRESS: http://api:8000
+      BACKUP_FOLDER: /backups
+    secrets: [redis_password, smtp_password]
+    volumes: ["${BACKUP_DIR:-./backups}:/backups:ro"]
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      POSTGRES_DB: ${DB_NAME:-loan_default}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    ports: ["127.0.0.1:5435:5432"]  # 5433 is the PostgreSQL installed on Windows
+    volumes: ["postgres_data:/var/lib/postgresql"]  # stays when the container is replaced
+    shm_size: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+  # Once a day: the database, the models and the MLflow runs, into BACKUP_DIR. See docker/backup.sh.
+  backup:
+    image: postgres:18-alpine  # has the pg_dump that fits the database
+    restart: unless-stopped
+    logging: *logs
+    init: true
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGDATABASE: ${DB_NAME:-loan_default}
+      PGUSER: ${DB_USER:-postgres}
+    secrets: [db_password]
+    volumes:
+      - ./docker/backup.sh:/backup.sh:ro
+      - ./artifacts:/files/artifacts:ro
+      - ./mlruns:/files/mlruns:ro
+      - ./data/raw:/files/raw:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db: {condition: service_healthy}
+
+  # The try counts, the one-time codes and the queue of emails. Nothing is written to disk, because
+  # waiting emails contain codes: after a restart a customer just asks for a new code. The password
+  # goes in through stdin, so it is in no command line.
   redis:
     image: redis:8.10.1-alpine
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?run scripts/create_database.py first}",
-              "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    command:
+      - sh
+      - -c
+      - >-
+        printf 'requirepass %s\n' "$$(cat /run/secrets/redis_password)" |
+        redis-server - --save "" --appendonly no --maxmemory 64mb --maxmemory-policy noeviction
+    init: true
+    secrets: [redis_password]
     ports: ["127.0.0.1:6380:6379"]
     mem_limit: 128m
     restart: unless-stopped
+    logging: *logs
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/redis_password) redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
+
+volumes:
+  postgres_data:
+
+secrets:
+  db_password: {environment: DB_PASSWORD}
+  auth_secret: {environment: AUTH_SECRET}
+  redis_password: {environment: REDIS_PASSWORD}
+  smtp_password: {environment: SMTP_PASSWORD}

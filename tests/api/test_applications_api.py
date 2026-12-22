@@ -1,15 +1,21 @@
+import shutil
+from dataclasses import replace
 from datetime import datetime, timedelta
 
+import pandas as pd
 import pytest
+from database_helpers import PASSWORD
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
-from database_helpers import PASSWORD
 from loan_default.api.main import BUNDLES, create_app
-from loan_default.constants import LIVE_BUNDLE
-from loan_default.database.old_customers import add_demo_logins
+from loan_default.constants import INPUT_FIELDS
+from loan_default.data.old_customers import add_demo_logins
 from loan_default.database.tables import CustomerProfile, LoanApplication, PredictionRecord
 from loan_default.errors import ArtifactLoadError
+from loan_default.ml.bundle import ModelBundle
+from loan_default.ml.features import build_features
+from loan_default.settings import live_version
 
 LOAN = {"loan_amount": 40000, "loan_intent": "Education", "tenure_months": 12,
         "income": 50000, "employment_length": 5, "cibil_score": 780}
@@ -158,10 +164,10 @@ def test_roles(client, customer, staff):
     for header in (team, admin):
         assert client.post("/applications", json=LOAN, headers=header).status_code == 403
         assert client.get("/applications", headers=header).status_code == 403
-    for header in (customer, admin):
-        assert client.post("/predict", json=APPLICANT, headers=header).status_code == 403
-        assert client.post("/predict_batch", json={"applicants": [APPLICANT]}, headers=header).status_code == 403
-    assert client.post("/predict", json=APPLICANT, headers=team).status_code == 200
+    for header, status in ((customer, 403), (team, 200), (admin, 200)):
+        assert client.post("/predict", json=APPLICANT, headers=header).status_code == status
+        batch = {"applicants": [APPLICANT]}
+        assert client.post("/predict_batch", json=batch, headers=header).status_code == status
 
 
 def test_predict_only_calculates(client, staff, api_engine, model):
@@ -199,12 +205,55 @@ def test_server_does_not_start_without_its_bundle(api_engine, tmp_path, monkeypa
         create_app(api_engine, secret="s" * 32)
 
 
+@pytest.fixture
+def start_with(client, api_engine, made_up_bundles, tmp_path, monkeypatch):
+    """Start the server again with this version from configs/live_model.txt, on a small made-up model."""
+    folder = tmp_path / "bundles"
+    shutil.copytree(made_up_bundles, folder)
+    v1 = ModelBundle.load(folder / "v1")
+    replace(v1, version="v2", threshold=0.01).save(folder / "v2")
+    file = tmp_path / "live_model.txt"
+    monkeypatch.setattr("loan_default.api.main.BUNDLES", folder)
+    monkeypatch.setattr("loan_default.api.main.live_version", lambda: live_version(file))
+
+    def run(version):
+        file.write_text(version)
+        client.app.state.predictor = create_app(api_engine, secret="s" * 32).state.predictor
+        return client.app.state.predictor.bundle
+    return run
+
+
+def test_made_up_model_through_the_api(client, customer, staff, api_engine, start_with):
+    """The way from the saved files to an answer, also on GitHub where the real model is missing."""
+    bundle, team = start_with("v1"), staff("team")
+    people = [{**APPLICANT, "Loan_amount": amount} for amount in (3000, 24000)]  # 6% and 48% of the income
+    answers = client.post("/predict_batch", json={"applicants": people}, headers=team).json()["results"]
+    assert [a["recommendation"] for a in answers] == ["approve", "reject"]
+    rows = pd.DataFrame(people).assign(Loan_percent_income=[0.06, 0.48])[[*INPUT_FIELDS]]
+    features = bundle.encoder.transform(build_features(bundle.cleaner.transform(rows)))
+    assert [a["score"] for a in answers] == pytest.approx(bundle.model.predict_proba(features)[:, 1])
+
+    loan = client.post("/applications", json={**LOAN, "loan_amount": 3000}, headers=customer).json()
+    with Session(api_engine) as session:
+        saved = session.scalars(select(PredictionRecord)).one()
+    assert loan["status"] == "offered" and saved.model_version == "v1" and 0 < saved.score < 0.62
+
+
+def test_another_live_model_needs_only_a_restart(client, staff, start_with):
+    team = staff("team")
+    for version, answer in (("v1", "approve"), ("v2", "reject"), ("v1", "approve")):
+        start_with(version)
+        assert client.get("/health").json()["model_version"] == version
+        result = client.post("/predict", json={**APPLICANT, "Loan_amount": 3000}, headers=team).json()
+        assert (result["model_version"], result["recommendation"]) == (version, answer)
+
+
 def test_real_model_through_the_api(client, customer, api_engine):
-    if not (BUNDLES / LIVE_BUNDLE).exists():
+    if not (BUNDLES / live_version()).exists():
         pytest.skip("the model bundle is not on this computer")
     client.app.state.predictor = create_app(api_engine, secret="s" * 32).state.predictor
     loan = client.post("/applications", json={**LOAN, "loan_amount": 5000}, headers=customer).json()
     with Session(api_engine) as session:
         saved = session.scalars(select(PredictionRecord)).one()
-    assert saved.model_version == LIVE_BUNDLE and 0 < saved.score < 1
+    assert saved.model_version == live_version() and 0 < saved.score < 1
     assert loan["status"] == ("offered" if saved.score < saved.threshold else "rejected")

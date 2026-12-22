@@ -2,12 +2,16 @@
 import json
 import re
 
+from fastapi.testclient import TestClient
+
+from loan_default.api.main import create_app
 from loan_default.api.pages import WEB
 from loan_default.constants import (
-    CREDIT_RATING_VALUES,
     HOME_OWNERSHIP_VALUES,
     INTEREST_RATES,
     LOAN_INTENT_VALUES,
+    MONEY_READY_AFTER_DAYS,
+    OFFER_VALID_DAYS,
     TENURES,
 )
 from loan_default.database.tables import STATUSES
@@ -33,20 +37,49 @@ def test_page_and_files_are_served_with_safe_headers(client):
     assert client.get("/static/../accounts.py").status_code == 404
 
 
+def test_every_other_answer_has_safe_headers_too(client):
+    @client.app.get("/broken")
+    def broken():
+        raise RuntimeError
+
+    for path, status in {"/rules": 200, "/me": 401, "/nothing": 404, "/broken": 500}.items():
+        answer = client.get(path)
+        assert answer.status_code == status
+        assert answer.headers["X-Content-Type-Options"] == "nosniff"
+        assert answer.headers["Cache-Control"] == "no-store"  # personal data stays in no cache
+        assert "default-src 'none'" in answer.headers["Content-Security-Policy"]
+        assert answer.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_list_of_routes_is_only_for_development(client, api_engine, model, monkeypatch):
+    assert {client.get(path).status_code for path in ("/docs", "/redoc", "/openapi.json")} == {404}
+    monkeypatch.setenv("SHOW_DOCS", "on")
+    open_docs = TestClient(create_app(api_engine, secret="s" * 32, predictor=model))
+    assert open_docs.get("/openapi.json").status_code == 200
+    assert "Content-Security-Policy" not in open_docs.get("/docs").headers
+
+
 def test_choices_are_the_ones_the_api_accepts():
     assert keys("HOMES") == set(HOME_OWNERSHIP_VALUES)
     assert keys("PURPOSES") == set(LOAN_INTENT_VALUES)
-    assert keys("TENURES") == {str(t) for t in TENURES}
-    assert keys("RATINGS") == set(CREDIT_RATING_VALUES)
     assert keys("STATUSES") == set(STATUSES)
-    for rating, rate in INTEREST_RATES.items():
-        assert f'{rating}: "{rating} ({rate:g}%)"' in SCRIPT
+
+
+def test_rule_numbers_are_typed_only_in_the_constants(client):
+    rules = client.get("/rules").json()
+    assert rules["interest_rates"] == INTEREST_RATES and rules["tenures"] == list(TENURES)
+    assert (rules["offer_valid_days"], rules["money_ready_after_days"]) == (
+        OFFER_VALID_DAYS, MONEY_READY_AFTER_DAYS)
+    used = set(re.findall(r"\brules\.(\w+)", SCRIPT))
+    assert used == set(rules)  # none is missing, and none is sent for nothing
+    texts = re.sub(r"^\s*//.*$", "", SCRIPT, flags=re.M)
+    assert not re.findall(r"\d+ (?:days|months|minutes|characters)|\d%", texts)
 
 
 def test_every_request_in_the_script_is_a_real_route(client):
     real = {
         (method.upper(), re.sub(r"\{\w+\}", "*", path))
-        for path, methods in client.get("/openapi.json").json()["paths"].items()
+        for path, methods in client.app.openapi()["paths"].items()
         for method in methods
     }
     used = {

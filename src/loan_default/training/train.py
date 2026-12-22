@@ -1,4 +1,7 @@
-"""Train the XGBoost model from configured parameters (notebook 06).
+"""Train the XGBoost model (notebook 06)."""
+import pandas as pd
+from xgboost import XGBClassifier
 
-Not implemented yet. Design: Loan_Default_LLD.md.
-"""
+
+def train_model(X: pd.DataFrame, y: pd.Series, parameters: dict) -> XGBClassifier:
+    return XGBClassifier(**parameters).fit(X, y)

@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from sklearn.metrics import roc_auc_score
 
-from loan_default.bundle import ModelBundle
-from loan_default.predictor import Predictor
+from loan_default.ml.bundle import ModelBundle
+from loan_default.ml.predictor import Predictor
 
 ARTIFACTS = Path(__file__).resolve().parents[2] / "artifacts"
 

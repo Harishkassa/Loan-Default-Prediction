@@ -127,6 +127,7 @@ class User(Base):
     # No foreign key: customer_profiles has several rows per customer.
     customer_id: Mapped[str | None] = mapped_column(String(20), unique=True)
     created_at: Mapped[datetime] = _now()
+    active: Mapped[bool] = mapped_column(server_default=text("true"))  # an admin can switch it off
     # Logins from before this moment no longer work. Blank = never reset.
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -139,7 +140,7 @@ class User(Base):
 
 
 class LoginSession(Base):
-    """One login. Its tokens stop working when it is ended (auth/sessions.py)."""
+    """One login. Its tokens stop working when it is ended (services/logins.py)."""
 
     __tablename__ = "login_sessions"
 
@@ -153,7 +154,7 @@ class LoginSession(Base):
 
 
 class HistoryEntry(Base):
-    """Who changed what (history.py). Rows are only added."""
+    """Who changed what (database/history.py). Rows are only added."""
 
     __tablename__ = "history"
 
@@ -163,28 +164,6 @@ class HistoryEntry(Base):
     subject: Mapped[str] = mapped_column(String(254))  # a customer ID or an email
     details: Mapped[str | None] = mapped_column(String(600))
     happened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class PasswordReset(Base):
-    """The latest unused reset code of a user. It is deleted when it is used."""
-
-    __tablename__ = "password_resets"
-
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id"), primary_key=True, autoincrement=False
-    )
-    code_hash: Mapped[str] = mapped_column(String(255))  # never the code itself
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class RegistrationCode(Base):
-    """The latest unused code of someone who is registering. Deleted when used or expired."""
-
-    __tablename__ = "registration_codes"
-
-    email: Mapped[str] = mapped_column(String(254), primary_key=True)
-    code_hash: Mapped[str] = mapped_column(String(255))  # never the code itself
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class LoanApplication(Base):

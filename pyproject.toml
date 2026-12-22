@@ -28,7 +28,7 @@ notebooks = [
     "shap>=0.54.1,<1",
     "matplotlib>=3.11.2,<4",
     "seaborn>=0.13.2,<1",
-    "plotly>=7.2.0,<8",
+    "plotly>=5.24.1,<6",
     "ipykernel>=7.4.0,<8",
 ]
 # The API and login.
@@ -53,10 +53,21 @@ queue = [
     "redis>=8.2.1,<9",
     "celery[redis]>=5.7.0,<6",
 ]
-# Testing.
+# Training, run tracking and the drift report. The API does not need these.
+pipeline = [
+    "hydra-core>=1.3.8,<2",
+    "dvc>=3.67.1,<4",
+    "mlflow>=3.18.2,<4",
+    "evidently>=0.7.23,<0.8",
+    "pyarrow>=26.0.1,<27",
+]
+# Testing, and the checks for style (ruff), types (mypy) and known security holes (pip-audit).
 dev = [
     "pytest>=9.2.0,<10",
     "httpx>=0.29.0,<1",
+    "ruff>=0.17.8,<0.18",
+    "mypy>=2.5.0,<3",
+    "pip-audit>=2.9.0,<3",
 ]
 
 [tool.setuptools.packages.find]
@@ -68,3 +79,31 @@ loan_default = ["web/*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests/database"]
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["multiple_stage_notebooks", "reports"]  # reference only; not part of the package
+
+[tool.ruff.lint]
+# Errors, imports, likely bugs, newer Python, security, and simpler ways to write something.
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM"]
+ignore = [
+    "UP017",  # timezone.utc is as good as datetime.UTC
+    "SIM105",  # try/except/pass with a reason in the comment is easier to read
+    "S603", "S607",  # the few commands we start (git, docker) are fixed text
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501", "B018", "B905"]  # tests use assert, made-up passwords and long lines of data
+"migrations/*" = ["E501", "W291"]  # written by Alembic; a used migration is not changed any more
+"src/loan_default/monitoring/report_page.py" = ["E501"]  # HTML
+
+[tool.mypy]
+files = ["src", "scripts"]
+ignore_missing_imports = true  # most of the machine learning libraries have no types
+# Which columns are filled depends on the status of a loan, and mypy can't know that.
+strict_optional = false
+
+[[tool.mypy.overrides]]
+module = "loan_default.stages.*"  # settings from Hydra have no types
+disable_error_code = ["arg-type", "dict-item"]

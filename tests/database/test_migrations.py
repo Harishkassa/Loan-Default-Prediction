@@ -1,6 +1,6 @@
 from alembic import command
-
 from database_helpers import describe, migrate
+
 from loan_default.database.tables import Base
 
 

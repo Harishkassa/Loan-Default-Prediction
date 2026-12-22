@@ -4,11 +4,11 @@ import numpy as np
 import pytest
 from xgboost import XGBClassifier
 
-from loan_default.bundle import ModelBundle
 from loan_default.cleaning import Cleaner
-from loan_default.encoding import FeatureEncoder
 from loan_default.errors import CleaningError, InvalidInputError
-from loan_default.predictor import Predictor
+from loan_default.ml.bundle import ModelBundle
+from loan_default.ml.encoding import FeatureEncoder
+from loan_default.ml.predictor import Predictor
 from loan_default.schemas import Applicant
 
 

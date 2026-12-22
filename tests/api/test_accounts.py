@@ -2,15 +2,15 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
+from database_helpers import PASSWORD
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from database_helpers import PASSWORD
 from loan_default.api.main import create_app
-from loan_default.auth.tokens import create_token, read_token
-from loan_default.database.old_customers import add_demo_logins
-from loan_default.database.tables import LoginSession, CustomerProfile, User
+from loan_default.data.old_customers import add_demo_logins
+from loan_default.database.tables import CustomerProfile, LoginSession, User
 from loan_default.errors import ConfigError
+from loan_default.services.tokens import create_token, read_token
 
 SECRET = "s" * 32
 
@@ -186,13 +186,73 @@ def test_changed_role_works_at_once(client, staff, api_engine):
     assert answer.status_code == 403
 
 
+# --- An admin changes an account -------------------------------------------------
+
+
+@pytest.fixture
+def change(client, staff):
+    """Send a change as the admin. Returns the answer."""
+    admin = staff("admin")
+    return lambda account, **changes: client.patch(
+        "/accounts", json={"account": account, **changes}, headers=admin
+    )
+
+
+def test_switched_off_account_is_out_at_once_and_can_come_back(client, customer, change, mails):
+    number = client.get("/me", headers=customer).json()["customer_id"]
+    answer = change(number, active=False)
+    assert answer.status_code == 200 and answer.json()["active"] is False
+    assert client.get("/me", headers=customer).status_code == 401
+    form = {"username": "ravi@example.com", "password": PASSWORD}
+    answer = client.post("/login", data=form)
+    assert answer.status_code == 403 and "switched off" in answer.json()["detail"][0]["message"]
+    # Only someone who knows the password is told so, and no reset code is sent.
+    assert client.post("/login", data={**form, "password": "wrong password"}).status_code == 401
+    before = len(mails)
+    client.post("/forgot-password", json={"email": "ravi@example.com"})
+    assert len(mails) == before
+
+    assert change("ravi@example.com", active=True).json()["active"] is True
+    assert client.get("/me", headers=customer).status_code == 401  # the old login stays over
+    assert client.post("/login", data=form).status_code == 200
+
+
+def test_role_change_works_at_once_and_is_in_the_history(client, staff, change, log_in):
+    team = staff("team")
+    assert change("team@example.com", role="admin").json()["role"] == "admin"
+    assert client.get("/me", headers=team).status_code == 401
+    entry = client.get("/history", headers=log_in("team@example.com")).json()[0]
+    assert (entry["who"], entry["action"], entry["subject"], entry["details"]) == (
+        "admin@example.com", "role changed", "team@example.com", "team changed to admin")
+
+
+def test_what_an_admin_cannot_change(client, customer, staff, change):
+    assert change("admin@example.com", active=False).status_code == 409  # themselves
+    assert change("admin@example.com", role="team").status_code == 409
+    assert change("ravi@example.com", role="team").status_code == 409
+    assert change("nobody@example.com", active=False).status_code == 404
+    assert change("ravi@example.com").status_code == change("ravi@example.com", role="customer").status_code == 422
+    form = {"account": "admin@example.com", "active": False}
+    for header, status in ((customer, 403), (staff("team"), 403), ({}, 401)):
+        assert client.patch("/accounts", json=form, headers=header).status_code == status
+    assert client.get("/me", headers=customer).status_code == 200
+
+
+def test_no_change_ends_no_login(client, customer, change):
+    assert change("ravi@example.com", active=True).status_code == 200
+    assert client.get("/me", headers=customer).status_code == 200
+
+
+# ---------------------------------------------------------------------------------
+
+
 def test_every_route_needs_a_login_except_these(client):
     open_routes = set()
-    for path, methods in client.get("/openapi.json").json()["paths"].items():
+    for path, methods in client.app.openapi()["paths"].items():
         for method, route in methods.items():
             if "security" not in route:
                 open_routes.add(f"{method} {path}")
-    assert open_routes == {"post /register", "post /login", "get /health",
+    assert open_routes == {"post /register", "post /login", "get /health", "get /rules",
                            "post /forgot-password", "post /reset-password",
                            "post /register/code", "post /session/refresh"}
 

@@ -8,9 +8,9 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from loan_default.data.ingest import load_raw
+from loan_default.data.old_customers import add_demo_logins, import_old_customers
 from loan_default.data.split import drop_duplicates
 from loan_default.database.connection import make_engine
-from loan_default.database.old_customers import add_demo_logins, import_old_customers
 from loan_default.database.tables import format_customer_id
 from loan_default.settings import saved_or_new_secret
 
@@ -24,7 +24,7 @@ def choose_demo_customers(df) -> list[str]:
     groups = [(defaults == 0) & ~blank_job, (defaults == 1) & ~blank_job,
               (defaults == 2) & ~blank_job, blank_job]
     positions = []
-    for group, size in zip(groups, (4, 3, 2, 1)):
+    for group, size in zip(groups, (4, 3, 2, 1), strict=True):
         positions += list(group.to_numpy().nonzero()[0][:size])
     return [format_customer_id(position + 1) for position in sorted(positions)]
 

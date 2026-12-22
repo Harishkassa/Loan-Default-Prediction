@@ -3,13 +3,13 @@ import logging
 import re
 
 import pytest
-from fastapi.testclient import TestClient
+from database_helpers import PASSWORD
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as NoFreeConnection
 
-from database_helpers import PASSWORD
-from loan_default.database.connection import database_url, make_engine
 from loan_default.database import paging
+from loan_default.database.connection import database_url, make_engine
 
 LOAN = {"loan_amount": 40000, "loan_intent": "Education", "tenure_months": 12, "income": 50000,
         "employment_length": 5, "cibil_score": None, "no_cibil_score": True}
@@ -40,6 +40,40 @@ def test_busy_or_lost_connection_is_a_503(client, error):
         raise error
 
     assert client.get("/busy").status_code == 503
+
+
+def test_slow_query_is_stopped_and_scripts_have_no_limit(client):
+    impatient = make_engine(database_url(), query_timeout=0.2)
+
+    @client.app.get("/slow")
+    def slow():
+        with impatient.connect() as connection:
+            connection.execute(text("SELECT pg_sleep(5)"))
+
+    answer = client.get("/slow")
+    assert answer.status_code == 503 and "try again" in message(answer)
+    impatient.dispose()
+    with make_engine(database_url()).connect() as connection:
+        assert connection.scalar(text("SHOW statement_timeout")) == "0"
+
+
+@pytest.mark.parametrize("sql, status, words", [
+    # Already there, not there, too large, and a rule of the table that our own checks should know.
+    ("INSERT INTO users SELECT * FROM users", 409, "reload"),
+    ("INSERT INTO loan_outcomes (application_id, source, outcome, outcome_date)"
+     " VALUES (999999, 'app', 'repaid', '2026-12-01')", 409, "reload"),
+    ("SELECT 99999999999::integer", 422, "too large"),
+    ("UPDATE users SET role = 'king'", 500, "error number"),
+])
+def test_what_the_database_refuses_is_explained(client, customer, api_engine, sql, status, words):
+    @client.app.get("/save")
+    def save():
+        with api_engine.begin() as connection:
+            connection.execute(text(sql))
+
+    answer = client.get("/save")
+    assert answer.status_code == status and words in message(answer), answer.text
+    assert "users" not in answer.text and "INSERT" not in answer.text
 
 
 def test_unexpected_error_has_a_number_that_is_in_the_log(client, caplog):
@@ -102,10 +136,11 @@ def test_history_says_who_did_what(client, customer, staff):
     client.post("/team-accounts", json={"email": "x@example.com", "password": PASSWORD}, headers=admin)
 
     answer = client.get("/history", headers=admin)
-    assert answer.headers["X-Total-Count"] == "3"
+    assert answer.headers["X-Total-Count"] == "5"
     assert [(e["who"], e["action"]) for e in answer.json()] == [
         ("admin@example.com", "team account created"), ("admin@example.com", "email corrected"),
-        ("team@example.com", "review approved")]
+        ("team@example.com", "review approved"),
+        (None, "admin created"), (None, "team account created")]  # by a script: the test's own accounts
     assert answer.json()[1]["details"] == "ravi@example.com changed to ravi2@example.com"
     assert answer.json()[2]["details"] == f"application {number}, 12,500 offered"
     assert PASSWORD not in answer.text
@@ -120,8 +155,8 @@ def test_long_lists_come_in_pages(client, staff, monkeypatch):
         client.post("/team-accounts", json={"email": f"x{i}@example.com", "password": PASSWORD}, headers=admin)
     pages = [client.get(f"/history?page={page}", headers=admin) for page in (1, 2, 3)]
     assert [[e["subject"] for e in p.json()] for p in pages] == [
-        ["x2@example.com", "x1@example.com"], ["x0@example.com"], []]
-    assert {p.headers["X-Total-Count"] for p in pages} == {"3"}
+        ["x2@example.com", "x1@example.com"], ["x0@example.com", "admin@example.com"], []]
+    assert {p.headers["X-Total-Count"] for p in pages} == {"4"}
     assert client.get("/history?page=0", headers=admin).status_code == 422
 
 

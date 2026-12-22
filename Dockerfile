@@ -1,7 +1,7 @@
 # The API and the email worker. compose.yaml starts both from this one image.
 #
 # The model is not inside: its cleaning part contains rows of the training data. compose.yaml
-# mounts it, and .env, when the container starts.
+# mounts it, and gives the passwords as files, when the container starts.
 FROM python:3.13-slim
 
 # XGBoost needs this system library.

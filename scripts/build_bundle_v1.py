@@ -8,11 +8,11 @@ from pathlib import Path
 
 import joblib
 
-from loan_default.bundle import ModelBundle, file_sha256
 from loan_default.cleaning import Cleaner
 from loan_default.data.ingest import load_raw
 from loan_default.data.split import drop_duplicates, split_train_test
-from loan_default.encoding import FeatureEncoder
+from loan_default.ml.bundle import ModelBundle, file_sha256
+from loan_default.ml.encoding import FeatureEncoder
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "artifacts" / "models"

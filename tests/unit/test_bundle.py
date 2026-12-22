@@ -8,11 +8,11 @@ import numpy as np
 import pytest
 from xgboost import XGBClassifier
 
-from loan_default import bundle as bundle_module
-from loan_default.bundle import PARTS, ModelBundle
 from loan_default.cleaning import Cleaner
-from loan_default.encoding import FeatureEncoder
 from loan_default.errors import ArtifactLoadError
+from loan_default.ml import bundle as bundle_module
+from loan_default.ml.bundle import PARTS, ModelBundle
+from loan_default.ml.encoding import FeatureEncoder
 
 ARTIFACTS = Path(__file__).resolve().parents[2] / "artifacts"
 

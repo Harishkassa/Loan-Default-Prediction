@@ -6,10 +6,15 @@ error. Names, emails, form contents and the part of the address after "?" are ne
 import logging
 import secrets
 from contextvars import ContextVar
+from datetime import timedelta
 from time import perf_counter
 from urllib.parse import quote
 
+from redis import RedisError
+from starlette.concurrency import run_in_threadpool
+
 from loan_default.api.errors import error_answer
+from loan_default.messaging.redis_connection import ERROR_COUNT
 
 _number: ContextVar[str] = ContextVar("request_number", default="-")
 _log = logging.getLogger(__name__)
@@ -40,6 +45,7 @@ class RequestLog:
             await self.app(scope, receive, send_with_number)
         except Exception:
             _log.exception("Unexpected error")
+            await run_in_threadpool(_count_for_the_alert, scope["app"].state.redis)
             if status is not None:  # part of the answer is already sent
                 raise
             message = f"Something went wrong. Please try again later (error number {number})"
@@ -51,6 +57,17 @@ class RequestLog:
             _log.info(
                 "%s %s %s %.0f ms", scope["method"], quote(scope["path"]), status, milliseconds
             )
+
+
+def _count_for_the_alert(redis) -> None:
+    """monitoring/watch.py sends the email, so many errors at once become one email."""
+    if redis is None:
+        return
+    try:
+        redis.incr(ERROR_COUNT)
+        redis.expire(ERROR_COUNT, timedelta(days=1))
+    except RedisError:
+        pass  # that Redis is down is an alert of its own
 
 
 class _AddNumber(logging.Filter):

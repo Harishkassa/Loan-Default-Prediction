@@ -7,14 +7,13 @@ from fastapi.staticfiles import StaticFiles
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 
+# Instead of the ones in headers.py.
 HEADERS = {
     # Only our own script and style may run, and no other site may show this page in a frame.
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none';"
         " form-action 'self'"
     ),
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
     # The browser asks every time, so nobody keeps an old script after an update.
     "Cache-Control": "no-cache",
 }

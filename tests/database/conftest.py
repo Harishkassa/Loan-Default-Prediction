@@ -3,9 +3,9 @@ from datetime import datetime, timezone
 
 import pytest
 from alembic import command
+from database_helpers import migrate, throwaway_schema
 from sqlalchemy.orm import Session
 
-from database_helpers import migrate, throwaway_schema
 from loan_default.database.tables import CustomerProfile, LoanApplication
 
 

@@ -3,9 +3,8 @@ import pandas as pd
 import pytest
 from sqlalchemy import func, select
 
-from loan_default.auth.passwords import verify_password
+from loan_default.data.old_customers import add_demo_logins, import_old_customers
 from loan_default.data.split import drop_duplicates
-from loan_default.database.old_customers import add_demo_logins, import_old_customers
 from loan_default.database.tables import (
     CustomerProfile,
     LoanApplication,
@@ -13,6 +12,7 @@ from loan_default.database.tables import (
     PredictionRecord,
     User,
 )
+from loan_default.services.passwords import verify_password
 
 
 @pytest.fixture

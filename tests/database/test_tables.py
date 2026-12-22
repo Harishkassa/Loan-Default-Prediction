@@ -19,10 +19,9 @@ from loan_default.database.tables import (
 
 def refused(session, row, rule):
     """The database itself must refuse the row, because of this rule and no other."""
-    with pytest.raises(IntegrityError, match=rule):
-        with session.begin_nested():
-            session.add(row)
-            session.flush()
+    with pytest.raises(IntegrityError, match=rule), session.begin_nested():
+        session.add(row)
+        session.flush()
 
 
 def make_user(**changes):
@@ -33,7 +32,7 @@ def make_user(**changes):
 def test_all_tables(engine):
     assert set(inspect(engine).get_table_names()) - {"alembic_version"} == {
         "customer_profiles", "users", "loan_applications", "predictions", "loan_outcomes",
-        "password_resets", "registration_codes", "login_sessions", "history",
+        "login_sessions", "history",
     }
 
 

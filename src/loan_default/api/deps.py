@@ -8,11 +8,12 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from loan_default.auth.sessions import open_user
-from loan_default.auth.tokens import read_token
 from loan_default.database.paging import PAGE_SIZE
-from loan_default.database.tables import LoginSession, User
-from loan_default.predictor import Predictor
+from loan_default.database.tables import User
+from loan_default.ml.predictor import Predictor
+from loan_default.services.email_codes import EmailCodes
+from loan_default.services.logins import user_of
+from loan_default.services.tokens import read_token
 
 
 def get_session(request: Request) -> Iterator[Session]:
@@ -47,47 +48,52 @@ def get_predictor(request: Request) -> Predictor:
     return request.app.state.predictor
 
 
+def get_codes(request: Request) -> EmailCodes:
+    if request.app.state.codes is None:  # no Redis is set up
+        raise HTTPException(503, "Codes by email are not available right now")
+    return request.app.state.codes
+
+
 DatabaseEngine = Annotated[Engine, Depends(get_engine)]
 LoadedPredictor = Annotated[Predictor, Depends(get_predictor)]
+Codes = Annotated[EmailCodes, Depends(get_codes)]
 
 
 Token = Annotated[str, Depends(OAuth2PasswordBearer(tokenUrl="login"))]
+TokenIfAny = Annotated[str | None, Depends(OAuth2PasswordBearer(tokenUrl="login", auto_error=False))]
 
 
 def get_user(request: Request, session: DatabaseSession, token: Token) -> User:
     user_id, session_id = read_token(token, request.app.state.secret) or (None, None)
-    login = session.get(LoginSession, session_id) if session_id is not None else None
-    user = open_user(session, login)
+    user = user_of(session, session_id)
     if user is None or user.id != user_id:
         raise log_in_again()
     return user
 
 
-def get_login_to_end(request: Request, token: Token) -> int:
-    """The number of this login. Logging out must also work after the 15 minutes."""
-    numbers = read_token(token, request.app.state.secret, allow_expired=True)
-    if numbers is None:
-        raise log_in_again()
-    return numbers[1]
+def get_login_to_end(request: Request, token: TokenIfAny) -> int | None:
+    """The number of this login, if there is a token. Logging out must also work after 15 minutes."""
+    numbers = read_token(token or "", request.app.state.secret, allow_expired=True)
+    return numbers[1] if numbers else None
 
 
 def log_in_again() -> HTTPException:
     return HTTPException(401, "Please log in again", {"WWW-Authenticate": "Bearer"})
 
 
-def only(role: str):
-    """A dependency that lets in one role and refuses the others."""
+def only(*roles: str):
+    """A dependency that lets in these roles and refuses the others."""
 
     def check(user: Annotated[User, Depends(get_user)]) -> User:
-        if user.role != role:
+        if user.role not in roles:
             raise HTTPException(403, "Your account is not allowed to do this")
         return user
 
     return Depends(check)
 
 
-LoginToEnd = Annotated[int, Depends(get_login_to_end)]
+LoginToEnd = Annotated[int | None, Depends(get_login_to_end)]
 AnyUser = Annotated[User, Depends(get_user)]
 Customer = Annotated[User, only("customer")]
-Team = Annotated[User, only("team")]
+Team = Annotated[User, only("team", "admin")]  # an admin can do all the team's work
 Admin = Annotated[User, only("admin")]

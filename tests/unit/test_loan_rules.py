@@ -4,9 +4,9 @@ import pytest
 from pydantic import ValidationError
 
 from loan_default import constants as c
-from loan_default import loan_rules as rules
 from loan_default.errors import InvalidInputError
 from loan_default.schemas import LoanForm
+from loan_default.services import loan_rules as rules
 
 TODAY = date(2026, 12, 17)
 

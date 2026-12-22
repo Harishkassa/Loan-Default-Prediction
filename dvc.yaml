@@ -1,0 +1,50 @@
+# The training pipeline. Run it with: dvc repro   (first activate .venv)
+# It makes a candidate in pipeline/ and compares it with the live model. It never changes artifacts/.
+stages:
+  collect:
+    cmd: python -m loan_default.stages.collect
+    always_changed: true  # it looks in the database every time
+    deps: [src/loan_default/stages/collect.py, src/loan_default/training/own_loans.py]
+    params: [{configs/retraining/default.yaml: null}]
+    outs: [pipeline/new_loans.parquet]
+  split:
+    cmd: python -m loan_default.stages.split
+    deps:
+      - data/raw/credit_risk_dataset.csv
+      - pipeline/new_loans.parquet
+      - src/loan_default/stages/split.py
+      - src/loan_default/data/ingest.py
+      - src/loan_default/data/split.py
+    params: [{configs/data/default.yaml: null}, {configs/retraining/default.yaml: null}]
+    outs: [pipeline/train.parquet, pipeline/test.parquet, pipeline/new_check.parquet]
+  prepare:
+    cmd: python -m loan_default.stages.prepare
+    deps:
+      - pipeline/train.parquet
+      - src/loan_default/stages/prepare.py
+      - src/loan_default/cleaning.py
+      - src/loan_default/ml/features.py
+      - src/loan_default/ml/encoding.py
+    params: [{configs/data/default.yaml: null}]
+    outs: [pipeline/prepared]
+  train:
+    cmd: python -m loan_default.stages.train
+    deps:
+      - pipeline/prepared
+      - src/loan_default/stages/train.py
+      - src/loan_default/training/train.py
+      - src/loan_default/training/threshold.py
+    params: [{configs/model/xgboost.yaml: null}, {configs/cost/default.yaml: null}]
+    outs: [pipeline/candidate]
+  evaluate:
+    cmd: python -m loan_default.stages.evaluate
+    deps:
+      - pipeline/candidate
+      - pipeline/test.parquet
+      - pipeline/new_check.parquet
+      - configs/live_model.txt
+      - src/loan_default/stages/evaluate.py
+      - src/loan_default/training/evaluate.py
+      - src/loan_default/training/promote.py
+    params: [{configs/cost/default.yaml: null}, {configs/promotion/default.yaml: null}]
+    metrics: [pipeline/report.json]

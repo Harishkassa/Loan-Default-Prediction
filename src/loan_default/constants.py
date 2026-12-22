@@ -35,6 +35,8 @@ MAX_BATCH_SIZE = 1000
 # Employment_length may be at most Age minus this. In the raw data every real row passes.
 MIN_WORK_START_AGE = 15
 
+MIN_PASSWORD, MAX_PASSWORD = 8, 128  # characters
+
 # --- Loan rules (docs/Loan_Default_Customer_Flow.md, section 3) -------------
 
 MIN_APPLICANT_AGE = 21
@@ -182,6 +184,3 @@ MODEL_COLUMNS = (
     "age_employment_ratio",
     "income_per_credit_year",
 )
-
-# The bundle the API uses. Promotion and rollback change this, and nothing else.
-LIVE_BUNDLE = "v1"

@@ -2,11 +2,11 @@
 from datetime import timedelta
 
 import pytest
+from database_helpers import PASSWORD
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from database_helpers import PASSWORD
 from loan_default.database.tables import LoginSession
 
 
@@ -99,7 +99,41 @@ def test_logout_ends_only_this_login(client, customer, browser):
     assert browser.get("/me").status_code == 401
     assert refresh(browser).status_code == 401
     assert client.get("/me", headers=customer).status_code == 200
-    assert client.post("/session/logout", headers={"Authorization": "Bearer x"}).status_code == 401
+    nobody = TestClient(client.app)  # without a cookie
+    assert nobody.post("/session/logout", headers={"Authorization": "Bearer x"}).status_code == 401
+
+
+def deletes_the_cookie(answer):
+    cookie = answer.headers.get("set-cookie", "")
+    return 'refresh_token=""' in cookie and "Max-Age=0" in cookie and "Path=/session" in cookie
+
+
+def test_logout_deletes_the_cookie(browser):
+    answer = browser.post("/session/logout")
+    assert deletes_the_cookie(answer) and "refresh_token" not in browser.cookies
+
+
+def test_cookie_alone_ends_the_login(browser):
+    header = {"Authorization": browser.headers.pop("Authorization")}
+    answer = browser.post("/session/logout")
+    assert answer.status_code == 200 and deletes_the_cookie(answer)
+    assert browser.get("/me", headers=header).status_code == 401
+
+
+def test_logout_without_a_usable_login_deletes_the_cookie_too(client):
+    client.cookies.set("refresh_token", "made up", path="/session")
+    answer = client.post("/session/logout")
+    assert answer.status_code == 401 and deletes_the_cookie(answer)
+
+
+def test_logout_keeps_the_cookie_of_another_tab(browser):
+    """Two tabs share the cookie. The second one logged in later, so the cookie is now its own."""
+    first = dict(browser.headers)
+    again = browser.post("/login", data={"username": "ravi@example.com", "password": PASSWORD})
+    answer = browser.post("/session/logout", headers=first)
+    assert answer.status_code == 200 and "set-cookie" not in answer.headers
+    browser.session_id = again.json()["session_id"]
+    assert refresh(browser).status_code == 200
 
 
 def test_next_login_deletes_ended_ones(browser, log_in, api_engine):

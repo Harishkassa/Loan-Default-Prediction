@@ -1,4 +1,4 @@
-from loan_default.auth.passwords import hash_password, verify_password
+from loan_default.services.passwords import hash_password, verify_password
 
 
 def test_only_the_right_password_matches():

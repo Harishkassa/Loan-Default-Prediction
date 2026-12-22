@@ -124,6 +124,7 @@ dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .info p + p { margin-top: 6px; }
 .notice-box { width: 100%; max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 #notice { margin: 20px 0 0; padding: 12px 16px; background: var(--good-tint); border-left: 3px solid var(--good); }
+#notice.bad { background: var(--bad-tint); border-left-color: var(--bad); }
 
 .pager { display: flex; gap: 16px; align-items: center; justify-content: center; }
 .pager button:disabled { cursor: default; }

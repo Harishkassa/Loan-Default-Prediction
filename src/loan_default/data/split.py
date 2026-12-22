@@ -25,10 +25,13 @@ def split_train_test(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def split_fit_validation(
-    X: pd.DataFrame, y: pd.Series
+    X: pd.DataFrame,
+    y: pd.Series,
+    size: float = VALIDATION_SIZE,
+    seed: int = VALIDATION_SEED,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
     """70/30 split of the training rows. Returns (X_fit, X_validation, y_fit, y_validation)."""
     X_fit, X_validation, y_fit, y_validation = train_test_split(
-        X, y, test_size=VALIDATION_SIZE, random_state=VALIDATION_SEED, stratify=y
+        X, y, test_size=size, random_state=seed, stratify=y
     )
     return X_fit, X_validation, y_fit, y_validation

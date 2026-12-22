@@ -4,7 +4,7 @@ import pytest
 from loan_default.constants import RAW_COLUMN_NAMES, TARGET
 from loan_default.data.ingest import normalise_text, rename_columns
 from loan_default.data.split import drop_duplicates, split_fit_validation
-from loan_default.features import build_features
+from loan_default.ml.features import build_features
 
 
 def same(result, expected):

@@ -1,21 +1,21 @@
 "use strict";
 // One page for customers, the team and admins. All rules are checked by the API; this page only
-// shows forms and answers. Text is always added as text, never as HTML.
+// shows forms and answers. Text is always added as text, never as HTML. The numbers of the loan rules
+// come from GET /rules, so they are never typed here.
 
 const HOMES = { Rent: "Rented", Mortgage: "Own, with a home loan", Own: "Own, fully paid", Other: "Other" };
 const PURPOSES = {
   Education: "Education", Medical: "Medical", Personal: "Personal", Venture: "Business",
   Homeimprovement: "Home improvement", Debtconsolidation: "Paying off other loans",
 };
-const TENURES = { 6: "6 months", 12: "12 months", 24: "24 months", 36: "36 months" };
-const RATINGS = { A: "A (7.5%)", B: "B (11%)", C: "C (13.5%)", D: "D (15.3%)", E: "E (16.8%)", F: "F (18.4%)", G: "G (20.1%)" };
 const STATUSES = {
   manual_review: ["Under review", "wait"], offered: ["Approved: please answer", "good"],
   rejected: ["Rejected", "bad"], declined: ["Offer declined", ""], expired: ["Offer expired", ""],
   accepted: ["Accepted", "wait"], cancelled: ["Cancelled", ""],
   running: ["Running", "good"], repaid: ["Repaid", "good"], defaulted: ["Defaulted", "bad"],
 };
-const MONEY_TIME = "After you accept, your money is ready in 2 days. Until you receive it, you can still cancel.";
+const OUTCOMES = { repaid: "Fully repaid", defaulted: "Defaulted" };
+const BROKEN = "Something went wrong on this page. Please reload it and try again.";
 const TABS = {
   // A third value keeps a page out of the menu.
   nobody: {
@@ -25,13 +25,16 @@ const TABS = {
   },
   customer: { apply: ["Apply for a loan", applyPage], loans: ["My loans", loansPage], details: ["My details", detailsPage] },
   team: { reviews: ["Reviews", reviewsPage], open: ["Running loans", openLoansPage] },
-  admin: { accounts: ["Team accounts", teamAccountPage], emails: ["Correct an email", correctEmailPage],
+  admin: { reviews: ["Reviews", reviewsPage], open: ["Running loans", openLoansPage],
+    accounts: ["Team accounts", teamAccountPage], access: ["Change an account", changeAccountPage],
+    emails: ["Correct an email", correctEmailPage],
     history: ["History", historyPage] },
 };
 
 const byId = (id) => document.getElementById(id);
 let token = sessionStorage.getItem("token"); // gone when the browser tab is closed
 let user = null;
+let rules = null; // from GET /rules, before the first page is shown
 let latestShow = 0;
 let newCustomer = null; // the filled-in registration form, until the account exists
 let newAccount = null;
@@ -68,9 +71,13 @@ function icon(name) {
   return picture;
 }
 
-const money = (value) => "₹" + value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const months = (number) => `${number} months`;
+const moneyTime = () =>
+  `After you accept, your money is ready in ${rules.money_ready_after_days} days. Until you receive it, you can still cancel.`;
+const statusOf = (status) => STATUSES[status] ?? [status, ""];
+const money = (value) => value == null ? "not known" : "₹" + value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 // A moment is shown as the day in India; a plain date must not move to another day.
-const day = (value) =>
+const day = (value) => value == null ? "not known" :
   new Date(value).toLocaleDateString("en-IN", {
     day: "numeric", month: "short", year: "numeric", timeZone: value.length > 10 ? "Asia/Kolkata" : "UTC",
   });
@@ -87,9 +94,27 @@ function details(rows) {
 class Problem extends Error {
   constructor(list) {
     super("The API refused the request");
-    this.list = list;
+    this.list = Array.isArray(list) ? list : [{ field: null, message: "The server gave no clear answer. Please try again." }];
   }
 }
+
+// What to tell the user about any error. A mistake in this page is also written to the console.
+function problemsOf(error) {
+  if (error instanceof Problem) return error.list;
+  console.error(error);
+  return [{ field: null, message: BROKEN }];
+}
+const problemText = (error) => problemsOf(error).map((p) => p.message).join(". ");
+
+// One entry that can't be shown must not hide the others.
+const cardsOf = (list, makeCard) => list.map((entry) => {
+  try {
+    return makeCard(entry);
+  } catch (error) {
+    console.error(error);
+    return el("div", { class: "card" }, el("p", { class: "problem" }, "This entry can't be shown. Please tell us about it."));
+  }
+});
 
 async function send(method, path, body) {
   const options = { method, headers: {} };
@@ -136,21 +161,19 @@ const api = async (method, path, body) => (await call(method, path, body)).data;
 
 // One page of a long list, with buttons for the other pages.
 async function pagedList(path, makeItem, empty) {
-  const size = 20; // the same as on the server
   const box = el("div");
   const load = async (page) => {
     const { answer, data } = await call("GET", `${path}?page=${page}`);
-    const pages = Math.ceil(Number(answer.headers.get("X-Total-Count")) / size);
+    const pages = Math.ceil(Number(answer.headers.get("X-Total-Count")) / rules.page_size);
     const go = (text, to) => el("button", { type: "button", class: "plain", disabled: to < 1 || to > pages, onclick: async () => {
       try {
         await load(to);
         window.scrollTo(0, 0);
       } catch (error) {
-        if (!(error instanceof Problem)) throw error;
-        box.prepend(el("p", { class: "problem", role: "alert" }, error.list.map((p) => p.message).join(". ")));
+        box.prepend(el("p", { class: "problem", role: "alert" }, problemText(error)));
       }
     } }, text);
-    box.replaceChildren(...(data.length ? data.map(makeItem) : [el("div", { class: "card" }, empty)]),
+    box.replaceChildren(...(data.length ? cardsOf(data, makeItem) : [el("div", { class: "card" }, empty)]),
       ...(pages > 1 ? [el("div", { class: "pager" }, go("Previous", page - 1), `Page ${page} of ${pages}`, go("Next", page + 1))] : []));
   };
   await load(1);
@@ -277,9 +300,8 @@ function checkForm(form) {
 }
 
 function showProblems(form, error) {
-  if (!(error instanceof Problem)) throw error;
   const general = [];
-  for (const { field: name, message } of error.list) {
+  for (const { field: name, message } of problemsOf(error)) {
     const text = message.replace(/^Value error, /, "");
     const input = name && form.elements[name];
     const first = input instanceof RadioNodeList ? input[0] : input;
@@ -318,12 +340,32 @@ function makeForm(fields, actions) {
 
 // --- Moving between pages ----------------------------------------------------
 
-async function show(name, notice = null) {
-  const mine = ++latestShow;
-  const tabs = TABS[user ? user.role : "nobody"];
+const myPages = () => TABS[user ? user.role : "nobody"];
+
+// The page's name is in the address (#loans), so back, forward, refresh and saved links work.
+function pageInAddress() {
+  const name = location.hash.slice(1);
+  if (!Object.hasOwn(myPages(), name)) return Object.keys(myPages())[0];
+  // These two need what was typed before them, and a refresh forgets it.
+  if (name === "verify" && !newCustomer) return "register";
+  if (name === "registered" && !newAccount) return "login";
+  return name;
+}
+
+function tell(notice, bad = false) {
   const label = byId("notice");
   label.hidden = !notice;
   label.textContent = notice ?? "";
+  label.classList.toggle("bad", bad);
+}
+
+// `bad` marks the notice as a problem. `replace` means that "back" does not return to the page before.
+async function show(name, notice = null, { bad = false, replace = false } = {}) {
+  const mine = ++latestShow;
+  const tabs = myPages();
+  if (location.hash !== `#${name}`) history[replace ? "replaceState" : "pushState"](null, "", `#${name}`);
+  document.title = `${tabs[name][0]} - Loan Portal`;
+  tell(notice, bad);
   byId("tabs").replaceChildren(...Object.entries(tabs).filter(([, [, , hidden]]) => !hidden).map(([key, [text]]) =>
     el("button", { type: "button", "aria-current": key === name && "page", onclick: () => show(key) }, text)));
   byId("account").replaceChildren(...(user
@@ -333,8 +375,7 @@ async function show(name, notice = null) {
   try {
     content = await tabs[name][1]();
   } catch (error) {
-    if (!(error instanceof Problem)) throw error;
-    content = [el("p", { class: "problem" }, error.list.map((p) => p.message).join(". "))];
+    content = [el("p", { class: "problem" }, problemText(error))];
   }
   // A slower earlier page must not replace the one opened after it.
   if (mine !== latestShow) return;
@@ -345,9 +386,18 @@ async function show(name, notice = null) {
 }
 
 async function start(notice = null) {
+  rules ??= await api("GET", "/rules");
   user = token ? await api("GET", "/me") : null;
-  await show(Object.keys(TABS[user ? user.role : "nobody"])[0], notice);
+  await show(pageInAddress(), notice, { replace: true });
 }
+
+window.addEventListener("popstate", () => {
+  if (!rules) return;
+  byId("confirm").close();
+  show(pageInAddress(), null, { replace: true });
+});
+// Errors that nothing else caught.
+for (const kind of ["error", "unhandledrejection"]) window.addEventListener(kind, () => tell(BROKEN, true));
 
 function saveLogin(answer) {
   token = answer.access_token;
@@ -355,22 +405,25 @@ function saveLogin(answer) {
   sessionStorage.setItem("session", answer.session_id);
 }
 
-function forgetLogin(notice = null) {
+function forgetLogin(notice = null, bad = false) {
   token = user = null;
   sessionStorage.removeItem("token");
   sessionStorage.removeItem("session");
-  show("login", notice);
+  show("login", notice, { bad, replace: true });
 }
 
 // The server ends the login too, so a copied token is useless afterwards.
 async function logOut() {
-  let notice = "You are logged out.";
+  let [notice, bad] = ["You are logged out.", false];
   try {
-    await send("POST", "/session/logout");
+    const { answer } = await send("POST", "/session/logout");
+    // 401 means that the login was already over.
+    if (!answer.ok && answer.status !== 401) throw new Problem([]);
   } catch {
-    notice = "You are logged out here, but the server did not answer. Its login ends by itself within an hour.";
+    notice = "You are logged out here, but the server could not end the login. It ends by itself within an hour.";
+    bad = true;
   }
-  forgetLogin(notice);
+  forgetLogin(notice, bad);
 }
 
 async function logIn(name, password, notice = null) {
@@ -386,7 +439,7 @@ function welcome() {
   return el("aside", { class: "welcome" }, el("h2", {}, "Simple loans, clear terms"),
     el("ul", {}, point("Apply online. You usually see the result at once."),
       point("See the amount and the interest before you accept."),
-      point("Take up to 7 days to decide on an offer.")));
+      point(`Take up to ${rules.offer_valid_days} days to decide on an offer.`)));
 }
 
 const steps = (current) => el("ol", { class: "steps" }, ...["Your details", "Confirm your email", "Done"].map(
@@ -407,7 +460,7 @@ function forgotPage() {
       ["Send the code", async (values) => {
         await api("POST", "/forgot-password", values);
         resetEmail = values.email;
-        await show("reset", "If this email is registered, a code is on its way. It works for 10 minutes.");
+        await show("reset", `If this email is registered, a code is on its way. It works for ${rules.code_valid_minutes} minutes.`);
       }],
       ["Back", () => show("login"), true],
     ]))];
@@ -417,7 +470,7 @@ function resetPage() {
   return [el("div", { class: "card" }, makeForm([
     field("Your registered email", "email", { type: "email", autocomplete: "username", value: resetEmail || null }),
     field("Code from the email", "code", { autocomplete: "one-time-code" }, "Like ABCD-2345"),
-    field("New password", "new_password", { type: "password", minlength: 8, maxlength: 128, autocomplete: "new-password" }, "At least 8 characters"),
+    newPasswordField("New password", "new_password"),
   ], [
     ["Change password", async (values) => {
       await api("POST", "/reset-password", values);
@@ -427,6 +480,10 @@ function resetPage() {
     ["Send a new code", () => show("forgot"), true],
   ]))];
 }
+
+const newPasswordField = (label, name, value = null, more = "") => field(label, name,
+  { type: "password", minlength: rules.min_password, maxlength: rules.max_password, autocomplete: "new-password", value },
+  `At least ${rules.min_password} characters${more}`);
 
 function creditField(year = null, never = false) {
   return fieldOrNone(
@@ -441,9 +498,9 @@ function registerPage() {
     group("Contact and login",
       field("Email", "email", { type: "email", autocomplete: "email", value: old.email }, "We will send a code to it"),
       field("Mobile number", "phone", { type: "tel", autocomplete: "tel", value: old.phone }, "10 digits"),
-      field("Password", "password", { type: "password", minlength: 8, maxlength: 128, autocomplete: "new-password", value: old.password }, "At least 8 characters")),
+      newPasswordField("Password", "password", old.password)),
     group("About you",
-      field("Date of birth", "date_of_birth", { type: "date", max: todayInIndia(), value: old.date_of_birth }, "You must be at least 21. This can't be changed later."),
+      field("Date of birth", "date_of_birth", { type: "date", max: todayInIndia(), value: old.date_of_birth }, `You must be at least ${rules.min_age}. This can't be changed later.`),
       field("Home", "home_ownership", { options: HOMES, value: old.home_ownership })),
     group("Work and income",
       field("Yearly income", "income", { type: "number", rupees: true, min: 1, step: "0.01", value: old.income }),
@@ -454,7 +511,7 @@ function registerPage() {
   ], [["Continue", async (values) => {
     await api("POST", "/register/code", values);
     newCustomer = values;
-    await show("verify", `We sent a code to ${values.email}. It works for 10 minutes.`);
+    await show("verify", `We sent a code to ${values.email}. It works for ${rules.code_valid_minutes} minutes.`);
   }]]))];
 }
 
@@ -508,10 +565,11 @@ async function applyPage() {
   const form = makeForm([
     group("The loan",
       field("Loan amount", "loan_amount", { type: "number", rupees: true, min: 1, step: "0.01" },
-        "Usually at most 25% of your yearly income. If you ask for more, we offer less."),
+        `Usually at most ${rules.loan_limit_percent}% of your yearly income. If you ask for more, we offer less.`),
       field("What is it for?", "loan_intent", { options: PURPOSES }),
-      field("Pay back in", "tenure_months", { options: TENURES }, "One instalment every month"),
-      fieldOrNone(field("CIBIL score", "cibil_score", { type: "number", min: 300, max: 900 }, "300 to 900"),
+      field("Pay back in", "tenure_months", { options: Object.fromEntries(rules.tenures.map((number) => [number, months(number)])) }, "One instalment every month"),
+      fieldOrNone(field("CIBIL score", "cibil_score", { type: "number", min: rules.min_cibil, max: rules.max_cibil },
+        `${rules.min_cibil} to ${rules.max_cibil}`),
         "no_cibil_score", "I don't have a CIBIL score")),
     group("Are these still correct?",
       field("Yearly income", "income", { type: "number", rupees: true, min: 1, step: "0.01", value: profile.income }),
@@ -524,8 +582,8 @@ async function applyPage() {
   return [el("div", { class: "with-side" }, el("div", { class: "card" }, form),
     el("aside", { class: "card side" }, el("h3", {}, "How it works"), el("ul", {},
       el("li", {}, "You usually see the result at once. Our team checks some applications first."),
-      el("li", {}, "An offer stays open for 7 days. You can accept or decline it."),
-      el("li", {}, MONEY_TIME),
+      el("li", {}, `An offer stays open for ${rules.offer_valid_days} days. You can accept or decline it.`),
+      el("li", {}, moneyTime()),
       el("li", {}, "You can have one loan at a time."))))];
 }
 
@@ -543,38 +601,38 @@ function loanMessage(loan) {
     ? `Your money is ready. Receive it before ${dayAndTime(loan.receive_before)}, or the loan is cancelled. The loan is final once you receive the money.`
     : `We are preparing your money. You can receive it from ${dayAndTime(loan.money_ready_at)}. Changed your mind? You can cancel until you receive it.`;
   if (loan.status === "cancelled") return "This loan ended before the money was received. You owe nothing and can apply again.";
-  if (loan.status === "expired") return "The offer was not answered in 7 days. You can apply again.";
+  if (loan.status === "expired") return `The offer was not answered in ${rules.offer_valid_days} days. You can apply again.`;
   return null;
 }
 
 function loanCard(loan) {
-  let [status, look] = STATUSES[loan.status];
+  let [status, look] = statusOf(loan.status);
   if (loan.status === "accepted") [status, look] = moneyReady(loan) ? ["Money ready", "good"] : ["Preparing your money", "wait"];
   const message = loanMessage(loan);
   const card = el("div", { class: "card" },
     el("div", { class: "card-top" },
-      el("h2", {}, `Loan for: ${PURPOSES[loan.loan_intent]}`), el("span", { class: `status ${look}` }, status)),
+      el("h2", {}, `Loan for: ${PURPOSES[loan.loan_intent] ?? loan.loan_intent}`), el("span", { class: `status ${look}` }, status)),
     el("p", { class: "amount" }, money(loan.offered_amount ?? loan.requested_amount)),
     details([
       ["Applied", loan.applied_at ? day(loan.applied_at) : "Old loan, date not known"],
       ["Interest", loan.interest_rate != null ? `${loan.interest_rate}% a year` : null],
-      ["Pay back in", TENURES[loan.tenure_months]],
+      ["Pay back in", loan.tenure_months && months(loan.tenure_months)],
       ["Started", loan.loan_start_date && day(loan.loan_start_date)],
       ["CIBIL score", loan.cibil_score],
     ]),
     message && el("div", { class: "info" }, el("p", {}, message),
-      loan.status === "offered" && el("p", {}, MONEY_TIME)));
+      loan.status === "offered" && el("p", {}, moneyTime())));
   if (loan.status === "accepted") card.append(moneyForm(loan));
   if (loan.status !== "offered") return card;
 
   const answer = async (accept) => {
     const question = accept
-      ? `Accept the loan of ${money(loan.offered_amount)} at ${loan.interest_rate}% a year?\n\nYour money is ready in 2 days. Until you receive it, you can still cancel.`
+      ? `Accept the loan of ${money(loan.offered_amount)} at ${loan.interest_rate}% a year?\n\nYour money is ready in ${rules.money_ready_after_days} days. Until you receive it, you can still cancel.`
       : "Decline this offer? This can't be undone.";
     if (!(await confirmFirst(question, accept ? "Accept the offer" : "Decline the offer"))) return;
     const now = await api("POST", `/applications/${loan.id}/answer`, { accept });
     const notices = { accepted: "You accepted the offer. We are preparing your money.", declined: "You declined the offer.", expired: "Sorry, this offer has expired." };
-    await show("loans", notices[now.status]);
+    await show("loans", notices[now.status], { bad: now.status === "expired" });
   };
   card.append(makeForm([], [["Accept offer", () => answer(true)], ["Decline offer", () => answer(false), true]]));
   return card;
@@ -599,7 +657,7 @@ function moneyForm(loan) {
 
 async function loansPage() {
   const loans = await api("GET", "/applications");
-  return loans.length ? loans.map(loanCard) : [el("div", { class: "card" }, "You have not applied for a loan yet.")];
+  return loans.length ? cardsOf(loans, loanCard) : [el("div", { class: "card" }, "You have not applied for a loan yet.")];
 }
 
 async function detailsPage() {
@@ -681,7 +739,7 @@ function reviewCard(review) {
     const amount = values.amount ?? review.normal_amount;
     const question = approve
       ? `Offer ${money(amount)} to ${review.customer_id}? This can't be undone.`
-      : `Reject ${review.customer_id}? They must wait 30 days. This can't be undone.`;
+      : `Reject ${review.customer_id}? They must wait ${rules.wait_after_rejection_days} days. This can't be undone.`;
     if (!(await confirmFirst(question, approve ? "Make the offer" : "Reject"))) return;
     const form = approve ? { approve, amount, ...(noScore && { rating: values.rating }) } : { approve };
     await api("POST", `/reviews/${review.id}`, form);
@@ -692,7 +750,7 @@ function reviewCard(review) {
       el("span", { class: "status wait" }, review.reasons.join(", "))),
     details([
       ["Email", review.email], ["Mobile number", review.phone],
-      ["Asked for", `${money(review.requested_amount)} for ${PURPOSES[review.loan_intent]}, ${TENURES[review.tenure_months]}`],
+      ["Asked for", `${money(review.requested_amount)} for ${PURPOSES[review.loan_intent]}, ${months(review.tenure_months)}`],
       ["Applied", day(review.applied_at)],
       ["Yearly income", money(review.income)],
       ["CIBIL score", noScore ? "None" : `${review.cibil_score} (rating ${review.internal_credit_rating}, ${review.interest_rate}%)`],
@@ -706,7 +764,10 @@ function reviewCard(review) {
       field("Amount to offer", "amount",
         { type: "number", rupees: true, min: 1, max: review.largest_amount, step: "0.01", value: review.normal_amount },
         `Normal: ${money(review.normal_amount)}. At most: ${money(review.largest_amount)}.`),
-      noScore ? field("Rating", "rating", { options: RATINGS, value: "E" }, "Gives the interest rate") : null),
+      noScore ? field("Rating", "rating", {
+        options: Object.fromEntries(Object.entries(rules.interest_rates).map(([rating, rate]) => [rating, `${rating} (${rate}%)`])),
+        value: rules.review_rating_without_cibil,
+      }, "Gives the interest rate") : null),
     ], [
       ["Approve", (values) => decide(values, true)],
       ["Reject", (values) => decide(values, false), true],
@@ -727,17 +788,19 @@ function openLoanCard(loan) {
       await show("open", `${loan.customer_id}: default paid back. They may apply again.`);
     }]])
     : makeForm([group("Record the result",
-      field("What happened?", "outcome", { options: { repaid: "Fully repaid", defaulted: "Defaulted (more than 90 days late)" } }),
+      field("What happened?", "outcome", {
+        options: { ...OUTCOMES, defaulted: `${OUTCOMES.defaulted} (more than ${rules.default_after_days_late} days late)` },
+      }),
       field("On which day?", "outcome_date", { type: "date", min: loan.loan_start_date, max: today },
         `A default is possible from ${day(loan.earliest_default_date)}`)),
     ], [["Save the result", async (values) => {
-      if (!(await confirmFirst(`Save "${values.outcome}" for ${loan.customer_id} on ${day(values.outcome_date)}? This can't be undone.`, "Yes, save"))) return;
+      if (!(await confirmFirst(`Save "${OUTCOMES[values.outcome]}" for ${loan.customer_id} on ${day(values.outcome_date)}? This can't be undone.`, "Yes, save"))) return;
       await api("POST", `/loans/${loan.id}/outcome`, values);
-      await show("open", `${loan.customer_id}: ${values.outcome}.`);
+      await show("open", `${loan.customer_id}: saved as "${OUTCOMES[values.outcome]}".`);
     }]]);
   return el("div", { class: "card" },
     el("div", { class: "card-top" }, el("h2", {}, `${loan.customer_id}: ${money(loan.offered_amount)}`),
-      el("span", { class: `status ${STATUSES[loan.status][1]}` }, unpaid ? "Default, not paid back" : "Running")),
+      el("span", { class: `status ${statusOf(loan.status)[1]}` }, unpaid ? "Default, not paid back" : "Running")),
     details([["Email", loan.email], ["Mobile number", loan.phone],
       ["Started", day(loan.loan_start_date)], ["Planned end", day(loan.planned_end_date)],
       ["Interest", `${loan.interest_rate}% a year`]]),
@@ -753,11 +816,27 @@ function openLoansPage() {
 function teamAccountPage() {
   return [el("div", { class: "card narrow" }, makeForm([
     field("Team member's email", "email", { type: "email", autocomplete: "off" }),
-    field("Password", "password", { type: "password", minlength: 8, maxlength: 128, autocomplete: "new-password" }, "At least 8 characters. Give it to them yourself."),
+    newPasswordField("Password", "password", null, ". Give it to them yourself."),
   ], [["Create team account", async (values) => {
     const account = await api("POST", "/team-accounts", values);
     await show("accounts", `Team account ${account.email} created.`);
   }]]))];
+}
+
+function changeAccountPage() {
+  const change = (question, changes, done) => async (values) => {
+    if (!(await confirmFirst(`${question} ${values.account}?`, "Yes"))) return;
+    const account = await api("PATCH", "/accounts", { ...values, ...changes });
+    await show("access", `${account.customer_id ?? account.email} ${done}.`);
+  };
+  return [el("div", { class: "card narrow" },
+    el("p", {}, "This works at once and ends the logins of this account. Only team members and admins have a role that can be changed."),
+    makeForm([field("Email or customer ID", "account", { autocomplete: "off" })], [
+      ["Switch off", change("Switch off the account of", { active: false }, "can no longer log in")],
+      ["Switch on", change("Switch on the account of", { active: true }, "can log in again")],
+      ["Make admin", change("Give all admin rights to", { role: "admin" }, "is an admin now")],
+      ["Make team member", change("Make a normal team member of", { role: "team" }, "is a team member now")],
+    ]))];
 }
 
 function correctEmailPage() {
@@ -783,6 +862,8 @@ function historyPage() {
   return pagedList("/history", historyCard, "Nothing was changed yet.");
 }
 
-start().catch(() => {
-  if (token) show("login", "The server does not answer. Please try again.");
+start().catch((error) => {
+  if (rules && !token) return; // the login is over, and forgetLogin already shows the login page
+  byId("main").replaceChildren(el("div", { class: "card narrow" }, el("p", { class: "problem", role: "alert" }, problemText(error)),
+    el("button", { type: "button", onclick: () => location.reload() }, "Try again")));
 });

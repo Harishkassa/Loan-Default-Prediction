@@ -5,12 +5,10 @@ from threading import Barrier
 
 import pytest
 from alembic import command
+from database_helpers import migrate
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from database_helpers import migrate
-from loan_default import applications as steps
-from loan_default.bundle import ModelBundle
 from loan_default.database.tables import (
     CustomerProfile,
     LoanApplication,
@@ -19,8 +17,11 @@ from loan_default.database.tables import (
     User,
 )
 from loan_default.errors import InvalidInputError, NotAllowedError
-from loan_default.predictor import Prediction, Predictor
+from loan_default.ml.bundle import ModelBundle
+from loan_default.ml.predictor import Prediction, Predictor
 from loan_default.schemas import LoanForm
+from loan_default.services import loans as steps
+from loan_default.services import reviews
 
 ID = "CUST_032417"
 NOW = datetime(2027, 1, 1, 6, tzinfo=timezone.utc)
@@ -83,9 +84,9 @@ def default_on(session, apply, reviewer, start, repaid_on=None):
     loan = apply(now=start)
     take_loan(session, loan, start)
     late = start + timedelta(days=130)
-    steps.record_outcome(session, loan.id, "defaulted", late.date(), reviewer, late)
+    reviews.record_outcome(session, loan.id, "defaulted", late.date(), reviewer, late)
     if repaid_on:
-        steps.record_default_repaid(session, loan.id, repaid_on.date(), repaid_on)
+        reviews.record_default_repaid(session, loan.id, repaid_on.date(), reviewer, repaid_on)
     return loan
 
 
@@ -153,7 +154,7 @@ def test_unpaid_default_blocks_until_it_is_paid(session, customer, apply, review
     later = NOW + timedelta(days=400)
     with pytest.raises(NotAllowedError, match="old loan first"):
         apply(now=later)
-    steps.record_default_repaid(session, loan.id, later.date(), later)
+    reviews.record_default_repaid(session, loan.id, later.date(), reviewer, later)
     again = apply(now=later)
     assert (again.past_defaults, again.offered_amount) == (1, 7500)
 
@@ -171,7 +172,7 @@ def test_running_loan_blocks_until_repaid(session, customer, apply, reviewer):
     with pytest.raises(NotAllowedError, match="current loan first"):
         apply(now=NOW + timedelta(days=100))
     end = NOW + timedelta(days=365)
-    steps.record_outcome(session, loan.id, "repaid", end.date(), reviewer, end)
+    reviews.record_outcome(session, loan.id, "repaid", end.date(), reviewer, end)
     assert apply(now=end).past_defaults == 0
 
 
@@ -235,7 +236,7 @@ def test_manual_review(session, customer, apply, profile, changes, rating, rate,
 def test_team_approves_without_cibil(session, customer, apply, reviewer, chosen, rating, rate):
     customer()
     loan = apply(FixedScore(0.9), cibil_score=None, loan_amount=40000)
-    steps.review_application(session, loan.id, reviewer, True, NOW, rating=chosen)
+    reviews.review_application(session, loan.id, reviewer, True, NOW, rating=chosen)
     assert (loan.status, loan.offered_amount) == ("offered", 12500)  # the limit still applies
     assert (loan.internal_credit_rating, loan.interest_rate) == (rating, rate)
     assert loan.reviewed_by == reviewer
@@ -245,15 +246,15 @@ def test_team_cannot_change_a_rating_from_cibil(session, customer, apply, review
     customer(first_credit_year=None, never_had_credit=True)
     loan = apply()
     with pytest.raises(InvalidInputError, match="CIBIL"):
-        steps.review_application(session, loan.id, reviewer, True, NOW, rating="A")
-    steps.review_application(session, loan.id, reviewer, True, NOW)
+        reviews.review_application(session, loan.id, reviewer, True, NOW, rating="A")
+    reviews.review_application(session, loan.id, reviewer, True, NOW)
     assert (loan.internal_credit_rating, loan.interest_rate) == ("B", 11)
 
 
 def test_team_rejects(session, customer, apply, reviewer):
     customer()
     loan = apply(cibil_score=None)
-    steps.review_application(session, loan.id, reviewer, False, NOW)
+    reviews.review_application(session, loan.id, reviewer, False, NOW)
     assert (loan.status, loan.internal_credit_rating, loan.offered_amount) == ("rejected", None, None)
     with pytest.raises(NotAllowedError):
         apply(now=NOW + timedelta(days=29))
@@ -297,8 +298,8 @@ def test_outcome_dates_are_checked(session, customer, apply, reviewer):
     for outcome, day in [("defaulted", date(2027, 5, 2)), ("repaid", date(2026, 12, 31)),
                          ("repaid", late.date() + timedelta(days=1))]:
         with pytest.raises(InvalidInputError):
-            steps.record_outcome(session, loan.id, outcome, day, reviewer, late)
-    steps.record_outcome(session, loan.id, "defaulted", date(2027, 5, 3), reviewer, late)
+            reviews.record_outcome(session, loan.id, outcome, day, reviewer, late)
+    reviews.record_outcome(session, loan.id, "defaulted", date(2027, 5, 3), reviewer, late)
     assert loan.status == "defaulted"
 
 
@@ -306,11 +307,11 @@ def test_steps_need_the_right_status(session, customer, apply, reviewer):
     customer()
     loan = apply()
     with pytest.raises(NotAllowedError):
-        steps.review_application(session, loan.id, reviewer, True, NOW)
+        reviews.review_application(session, loan.id, reviewer, True, NOW)
     with pytest.raises(NotAllowedError):
-        steps.record_outcome(session, loan.id, "repaid", NOW.date(), reviewer, NOW)
+        reviews.record_outcome(session, loan.id, "repaid", NOW.date(), reviewer, NOW)
     with pytest.raises(NotAllowedError):
-        steps.record_default_repaid(session, loan.id, NOW.date(), NOW)
+        reviews.record_default_repaid(session, loan.id, NOW.date(), reviewer, NOW)
     with pytest.raises(NotAllowedError, match="does not exist"):
         steps.answer_offer(session, 999999, True, NOW)
     steps.answer_offer(session, loan.id, True, NOW)
@@ -406,7 +407,7 @@ def test_team_approves_a_high_income_with_the_cibil_rating_and_the_limit(
 ):
     customer()
     loan = apply(income=800000, loan_amount=500000)
-    steps.review_application(session, loan.id, reviewer, True, NOW)
+    reviews.review_application(session, loan.id, reviewer, True, NOW)
     assert (loan.status, loan.offered_amount, loan.interest_rate) == ("offered", 200000, 11)
 
 
@@ -426,9 +427,9 @@ def test_team_can_go_up_to_35_percent_for_a_strong_customer(session, customer, a
     loan = apply(income=1000000, loan_amount=900000)
     for wrong in (350001, 0, -5):
         with pytest.raises(InvalidInputError) as error:
-            steps.review_application(session, loan.id, reviewer, True, NOW, amount=wrong)
+            reviews.review_application(session, loan.id, reviewer, True, NOW, amount=wrong)
         assert error.value.field == "amount" and loan.status == "manual_review"
-    steps.review_application(session, loan.id, reviewer, True, NOW, amount=350000)
+    reviews.review_application(session, loan.id, reviewer, True, NOW, amount=350000)
     assert (loan.status, loan.offered_amount, loan.loan_percent_income) == ("offered", 350000, 0.35)
 
 
@@ -441,8 +442,8 @@ def test_team_amount_limits(session, customer, apply, reviewer, changes, largest
     customer()
     loan = apply(**{"loan_amount": 900000, **changes})
     with pytest.raises(InvalidInputError):
-        steps.review_application(session, loan.id, reviewer, True, NOW, amount=largest + 1)
-    steps.review_application(session, loan.id, reviewer, True, NOW, amount=largest)
+        reviews.review_application(session, loan.id, reviewer, True, NOW, amount=largest + 1)
+    reviews.review_application(session, loan.id, reviewer, True, NOW, amount=largest)
     assert loan.offered_amount == largest
 
 
@@ -451,5 +452,5 @@ def test_35_percent_is_never_given_without_the_team_choosing_it(
 ):
     customer()
     loan = apply(income=1000000, loan_amount=900000)
-    steps.review_application(session, loan.id, reviewer, True, NOW)
+    reviews.review_application(session, loan.id, reviewer, True, NOW)
     assert (loan.offered_amount, loan.loan_percent_income) == (250000, 0.25)

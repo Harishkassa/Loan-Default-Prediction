@@ -173,6 +173,8 @@ def test_future_dates_and_unknown_numbers(client, running_loan, team, clock):
     ("GET", "/reviews"), ("POST", "/reviews/1"), ("GET", "/loans"),
     ("POST", "/loans/1/outcome"), ("POST", "/loans/1/default-repaid"),
 ])
-def test_only_the_team_may_use_these(client, customer, staff, method, url):
-    for header, status in ((customer, 403), (staff("admin"), 403), ({}, 401)):
+def test_only_the_team_and_admins_may_use_these(client, customer, staff, method, url):
+    for header, status in ((customer, 403), ({}, 401)):
         assert client.request(method, url, headers=header).status_code == status
+    for role in ("team", "admin"):  # allowed; there is only nothing to work on here
+        assert client.request(method, url, headers=staff(role)).status_code in (200, 422)

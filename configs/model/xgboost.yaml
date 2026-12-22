@@ -1,0 +1,8 @@
+# Passed to XGBClassifier. The grid search of notebook 06 chose these.
+n_estimators: 100
+max_depth: 8
+learning_rate: 0.1
+reg_lambda: 1
+scale_pos_weight: 2
+random_state: 42
+eval_metric: logloss

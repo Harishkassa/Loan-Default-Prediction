@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 
 from loan_default.constants import MODEL_COLUMNS
-from loan_default.encoding import FeatureEncoder
 from loan_default.errors import ArtifactLoadError, SchemaMismatchError
+from loan_default.ml.encoding import FeatureEncoder
 
 SAVED = Path(__file__).resolve().parents[2] / "artifacts" / "models" / "preprocessor_for_encoding.pkl"
 

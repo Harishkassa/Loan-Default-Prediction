@@ -5,17 +5,17 @@ from types import SimpleNamespace
 
 import pytest
 from alembic import command
+from database_helpers import PASSWORD, migrate, throwaway_schema
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from database_helpers import PASSWORD, migrate, throwaway_schema
-from loan_default.accounts import create_staff_account
 from loan_default.api.deps import get_now
 from loan_default.api.main import create_app
 from loan_default.api.rate_limit import RateLimiter
-from loan_default.predictor import Prediction
-
+from loan_default.ml.predictor import Prediction
+from loan_default.services.accounts import create_staff_account
+from loan_default.services.email_codes import EmailCodes
 
 
 @pytest.fixture(scope="session")
@@ -56,14 +56,54 @@ def mails():
     return []
 
 
+class StandInRedis:
+    """The few commands the codes need, on the tests' clock. test_redis.py uses the real one."""
+
+    def __init__(self, clock):
+        self.clock, self.saved = clock, {}
+
+    def ping(self):
+        return True
+
+    def get(self, key):
+        value, ends_at = self.saved.get(key, (None, self.clock.now))
+        return value if self.clock.now < ends_at else None
+
+    def pttl(self, key):
+        if self.get(key) is None:
+            return -2
+        return (self.saved[key][1] - self.clock.now) // timedelta(milliseconds=1)
+
+    def set(self, key, value, nx=False, ex=None, px=None):
+        if nx and self.get(key) is not None:
+            return None
+        self.saved[key] = value, self.clock.now + (ex or timedelta(milliseconds=px))
+        return True
+
+    def delete(self, *keys):
+        found = [key for key in keys if self.get(key) is not None]
+        for key in keys:
+            self.saved.pop(key, None)
+        return len(found)
+
+
 @pytest.fixture
-def client(api_engine, clock, model, mails):
-    app = create_app(api_engine, secret="s" * 32, predictor=model, send_mail=lambda *mail: mails.append(mail), rate_limiter=RateLimiter())
+def code_redis(clock):
+    return StandInRedis(clock)
+
+
+@pytest.fixture
+def client(api_engine, clock, model, mails, code_redis):
+    app = create_app(
+        api_engine, secret="s" * 32, predictor=model, send_mail=lambda *mail: mails.append(mail),
+        rate_limiter=RateLimiter(), codes=EmailCodes(code_redis),
+    )
+    app.state.redis = None  # otherwise the errors made up here would send a real alert
     app.dependency_overrides[get_now] = lambda: clock.now
     yield TestClient(app)
     with api_engine.begin() as connection:
         connection.execute(text(
-            "TRUNCATE users, login_sessions, history, password_resets, registration_codes, customer_profiles, loan_applications, predictions, loan_outcomes"
+            "TRUNCATE users, login_sessions, history, customer_profiles, loan_applications, predictions, loan_outcomes"
         ))
 
 
@@ -116,9 +156,9 @@ def take_loan(client, clock):
 
 
 @pytest.fixture
-def staff(api_engine, client, log_in):
+def staff(api_engine, client, log_in, clock):
     def make(role):
         with Session(api_engine) as session, session.begin():
-            create_staff_account(session, f"{role}@example.com", PASSWORD, role)
+            create_staff_account(session, f"{role}@example.com", PASSWORD, role, None, clock.now)
         return log_in(f"{role}@example.com")
     return make

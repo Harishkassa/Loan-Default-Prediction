@@ -3,13 +3,10 @@ import smtplib
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
 from database_helpers import PASSWORD
-from loan_default import mail
-from loan_default.database.tables import PasswordReset
+
 from loan_default.errors import ConfigError
+from loan_default.messaging import mail
 
 NEW = "another password"
 
@@ -55,9 +52,9 @@ def test_code_works_once(customer, ask, reset):
     assert (answer.status_code, answer.json()["detail"][0]["field"]) == (422, "code")
 
 
-def test_code_ends_after_ten_minutes(customer, ask, reset, clock):
+def test_code_ends_after_five_minutes(customer, ask, reset, clock):
     code = ask()
-    clock.now += timedelta(minutes=10)
+    clock.now += timedelta(minutes=5)
     assert reset(code).status_code == 422
 
 
@@ -90,10 +87,15 @@ def test_weak_password_keeps_the_code(customer, ask, reset):
     assert reset(code).status_code == 200
 
 
-def test_only_a_hash_is_saved(customer, ask, api_engine):
+def test_registration_code_does_not_reset_a_password(client, customer, ask, reset, new_customer, mails):
+    client.post("/register/code", json={**new_customer, "email": "sita@example.com"})
+    code = re.search(r"code is (\S+)\. ", mails[-1][2]).group(1)
+    assert reset(code, email="sita@example.com").status_code == 422
+
+
+def test_only_a_hash_is_saved(customer, ask, code_redis):
     code = ask()
-    with Session(api_engine) as session:
-        saved = session.scalars(select(PasswordReset)).one().code_hash
+    saved = code_redis.get("code:reset:ravi@example.com")
     assert saved.startswith("$argon2id$") and code.replace("-", "") not in saved
 
 

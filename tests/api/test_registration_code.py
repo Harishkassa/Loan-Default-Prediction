@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from loan_default.database.tables import CustomerProfile, RegistrationCode, User
+from loan_default.database.tables import CustomerProfile, User
 
 
 @pytest.fixture
@@ -33,14 +33,21 @@ def count(engine, table):
         return session.scalar(select(func.count()).select_from(table))
 
 
-def test_account_exists_only_after_the_code(ask, finish, mails, api_engine):
+def test_account_exists_only_after_the_code(ask, finish, mails, api_engine, code_redis):
     code = ask()
     assert mails[0][0] == "ravi@example.com"
     assert count(api_engine, User) == count(api_engine, CustomerProfile) == 0
     assert finish("AAAA-2222").json()["detail"][0]["field"] == "code"
     assert count(api_engine, User) == 0
     assert finish(code.lower().replace("-", " ")).status_code == 201
-    assert count(api_engine, User) == 1 and count(api_engine, RegistrationCode) == 0
+    assert count(api_engine, User) == 1 and code_redis.get("code:register:ravi@example.com") is None
+
+
+def test_used_code_is_dead_at_once(ask, finish):
+    code = ask()
+    assert finish(code).status_code == 201
+    answer = finish(code, phone="9876543211")
+    assert (answer.status_code, answer.json()["detail"][0]["field"]) == (422, "code")
 
 
 def test_code_is_needed_and_belongs_to_one_email(client, new_customer, ask, finish):
@@ -48,10 +55,11 @@ def test_code_is_needed_and_belongs_to_one_email(client, new_customer, ask, fini
     assert finish(ask(), email="other@example.com").status_code == 422
 
 
-def test_code_ends_after_ten_minutes(ask, finish, clock):
+@pytest.mark.parametrize("seconds, status", [(299, 201), (300, 422)])
+def test_code_ends_after_five_minutes(ask, finish, clock, seconds, status):
     code = ask()
-    clock.now += timedelta(minutes=10)
-    assert finish(code).status_code == 422
+    clock.now += timedelta(seconds=seconds)
+    assert finish(code).status_code == status
 
 
 def test_new_code_only_after_a_minute(ask, finish, clock):
@@ -78,14 +86,20 @@ def test_code_survives_a_phone_that_is_taken(customer, ask, finish):
     assert finish(code, email="sita@example.com", phone="9876543211").status_code == 201
 
 
-def test_only_the_email_and_a_hash_are_kept(ask, api_engine, clock):
+def test_failed_registration_does_not_make_the_code_last_longer(customer, ask, finish, clock):
+    code = ask(email="sita@example.com")
+    clock.now += timedelta(minutes=4)
+    assert finish(code, email="sita@example.com").status_code == 409
+    clock.now += timedelta(minutes=1)
+    assert finish(code, email="sita@example.com", phone="9876543211").status_code == 422
+
+
+def test_only_the_email_and_a_hash_are_kept(ask, code_redis):
     code = ask()
-    with Session(api_engine) as session:
-        saved = session.scalars(select(RegistrationCode)).one()
-    assert saved.code_hash.startswith("$argon2id$") and code.replace("-", "") not in saved.code_hash
-    clock.now += timedelta(minutes=11)
-    ask(email="other@example.com")  # expired codes go away
-    assert count(api_engine, RegistrationCode) == 1
+    assert set(code_redis.saved) == {
+        "code:register:ravi@example.com", "code-wait:register:ravi@example.com"}
+    saved = code_redis.get("code:register:ravi@example.com")
+    assert saved.startswith("$argon2id$") and code.replace("-", "") not in saved
 
 
 def test_failed_email_is_reported_and_can_be_tried_again(client, new_customer, ask, caplog):

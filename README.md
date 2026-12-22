@@ -1,1 +1,119 @@
 # Loan Default Prediction
+
+A loan app: customers register, apply for a loan and get an offer; the team reviews special cases; an XGBoost model scores the risk of default. It has a web page, an API (FastAPI), a PostgreSQL database, and a pipeline that trains and compares new models.
+
+The score ranks the risk; it is not an exact probability. The rules and the reasons for them are in [Loan_Default_Customer_Flow.md](docs/Loan_Default_Customer_Flow.md).
+
+## Not in Git
+
+| What | Where it goes |
+|---|---|
+| Passwords and settings | `.env` |
+| Raw data | `data/raw/credit_risk_dataset.csv` |
+| Model bundles | `artifacts/bundles/v1` |
+
+Without the last two the API does not start, and the tests that need them are skipped.
+
+## Set up
+
+Needs Python 3.13, Docker Desktop and Windows (the commands are for PowerShell).
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -c requirements.txt -e ".[api,database,queue,pipeline,dev]"
+```
+
+Make a file `.env` in this folder:
+
+```
+DB_HOST=127.0.0.1
+DB_PORT=5435
+DB_NAME=loan_default
+DB_USER=postgres
+DB_PASSWORD=<choose one>
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=<the address that sends the emails>
+SMTP_PASSWORD=<its app password>
+ALERT_EMAIL=<who is told when something breaks>
+BACKUP_DIR=<a folder, best on another disk>
+```
+
+Then make the other secrets, the tables and the first admin:
+
+```powershell
+docker compose up -d db
+python scripts/create_database.py
+python scripts/create_admin.py
+```
+
+## Run
+
+```powershell
+docker compose up -d --build
+```
+
+The page opens at http://127.0.0.1:8080. This also starts the email worker, Redis, a daily backup and email alerts. Stop it with `docker compose down`; never add `-v`, which deletes the database.
+
+To work on the code, run the API without its container, at http://127.0.0.1:8000:
+
+```powershell
+docker compose up -d db redis
+uvicorn --factory loan_default.api.main:create_app --host 127.0.0.1 --port 8000 --reload
+```
+
+`SHOW_DOCS=on` in `.env` then shows all routes at `/docs`.
+
+## Test
+
+```powershell
+pytest
+ruff check .
+mypy
+```
+
+The database tests use their own empty schemas, never the real tables. GitHub runs the same checks on every push.
+
+## Train a new model
+
+| Command | What it does |
+|---|---|
+| `dvc repro` | Trains a candidate in `pipeline/` and compares it with the live model. Settings are in `configs/` |
+| `python scripts/promote.py` | Makes the candidate live, only if it is better and you agree |
+| `python scripts/promote.py --back-to v1` | Goes back to an earlier model |
+| `docker compose restart api` | Needed after both, so the API loads the other model |
+| `python scripts/monthly_report.py` | Drift and approval rates of last month, in `reports/monthly/` |
+| `mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db` | All runs, at http://127.0.0.1:5000 |
+| `python scripts/scheduled_jobs.py --install` | Lets Windows make the monthly report, and a candidate every 90 days. It never makes a model live |
+
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `src/loan_default/` | The app; see Design below |
+| `scripts/` | Commands a person runs |
+| `configs/` | Training settings, and `live_model.txt`: the model in use |
+| `migrations/` | Changes to the tables ([README](migrations/README.md)) |
+| `tests/` | The tests |
+| `docs/` | Rules, design and decisions |
+| `multiple_stage_notebooks/` | The notebooks the model came from; for reference only |
+
+## Design
+
+In `src/loan_default/`, from top to bottom:
+
+```
+web/  the page in the browser
+  |
+api/        routes, who may do what, the answers, try limits
+  |
+services/   the rules and steps: loans, reviews, accounts, logins, codes
+  |
+database/   tables and queries      ml/  the model      messaging/  Redis and email
+```
+
+- **A folder uses only the folders below it**, never one above. `api/` may read a list straight from `database/`, but every change goes through `services/`. `tests/test_package_structure.py` checks this.
+- **Used by all:** `constants.py`, `settings.py`, `errors.py`, `schemas.py` (the forms people send) and `cleaning.py`. `cleaning.py` must stay where it is: the saved model `v1` remembers that place.
+- **Beside the app:** `data/`, `training/`, `stages/` and `monitoring/` are for training and reports. The app never needs them.
+- **Classes only for things that keep something** (the model bundle, the predictor, the codes, the try counters) or describe data (tables, forms). Everything else is a plain function.

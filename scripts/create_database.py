@@ -30,7 +30,7 @@ def main() -> None:
     engine = make_engine(url)
     command.upgrade(Config(ALEMBIC_INI), "head")
     saved_or_new_secret("AUTH_SECRET")  # signs the login tokens
-    saved_or_new_secret("REDIS_PASSWORD")  # used by compose.yaml and redis_connection.py
+    saved_or_new_secret("REDIS_PASSWORD")  # used by compose.yaml and messaging/redis_connection.py
     print(f"Database {url.database}: {'already there' if exists else 'created'}")
     print("Tables:", ", ".join(sorted(inspect(engine).get_table_names())))
     engine.dispose()

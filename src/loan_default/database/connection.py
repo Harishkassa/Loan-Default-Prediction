@@ -1,7 +1,8 @@
 """Connect to PostgreSQL with the settings in .env (or the same environment variables)."""
 from pathlib import Path
 
-from sqlalchemy import URL, Engine, create_engine
+from sqlalchemy import URL, Engine, create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from loan_default.errors import ConfigError
 from loan_default.settings import ENV_FILE, read_settings
@@ -15,6 +16,9 @@ POOL = {
     "pool_pre_ping": True,  # replaces a dead connection instead of failing the request
 }
 CONNECT_TIMEOUT = 5  # seconds
+# Only for the API: a query that takes longer is stopped, and the answer is 503. Scripts, such as the
+# import of the old customers, may take longer.
+QUERY_TIMEOUT = 5  # seconds
 
 SETTINGS = ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
 
@@ -34,9 +38,22 @@ def database_url(env_file: str | Path = ENV_FILE) -> URL:
     )
 
 
-def make_engine(url: URL | None = None, **options) -> Engine:
-    options["connect_args"] = {
-        "connect_timeout": CONNECT_TIMEOUT, **options.get("connect_args", {})
-    }
+def make_engine(
+    url: URL | None = None, query_timeout: float | None = None, **options
+) -> Engine:
+    connect_args = {"connect_timeout": CONNECT_TIMEOUT, **options.pop("connect_args", {})}
+    if query_timeout:
+        limit = f"-c statement_timeout={int(query_timeout * 1000)}"
+        connect_args["options"] = f"{connect_args.get('options', '')} {limit}".strip()
+    options["connect_args"] = connect_args
     # hide_parameters keeps applicant values out of error messages and logs.
     return create_engine(url or database_url(), hide_parameters=True, **{**POOL, **options})
+
+
+def database_answers(engine: Engine) -> bool:
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        return False
+    return True

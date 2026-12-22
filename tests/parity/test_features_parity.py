@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from loan_default.features import build_features
+from loan_default.ml.features import build_features
 
 
 def test_features_from_raw_rows_match_notebook(fitted_cleaner, train_test, notebook_output):
