@@ -1,5 +1,7 @@
 # Runs on every push and pull request: the style, type and security checks and all tests. On dev, if
-# they pass, also a check that the Docker image can be built.
+# they pass, the Docker image is built, checked and pushed to Docker Hub. It holds only the code: no
+# model, data or passwords. The push needs two secrets in the repository's settings on GitHub:
+# DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
 #
 # GitHub has the public dataset and the model v1, but not what the notebooks saved. The tests that
 # need that are skipped here and the list of skipped tests says so. Run the full tests on your own
@@ -97,3 +99,14 @@ jobs:
           docker run --rm -e REDIS_PASSWORD=x loan-default python -c
           "import loan_default.api.main; from loan_default.messaging.mail_queue import celery;
           celery.connection_for_write().transport"
+      - name: Push the image to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          image="${DOCKERHUB_USERNAME,,}/loan-default"  # image names must be in small letters
+          echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          for tag in "${GITHUB_SHA::7}" latest; do  # the commit's tag is for going back
+            docker tag loan-default "$image:$tag"
+            docker push "$image:$tag"
+          done
