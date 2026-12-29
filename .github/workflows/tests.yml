@@ -1,4 +1,4 @@
-# Runs on every push and pull request: the style, type and security checks and all tests. On dev, if
+# Runs on every push and pull request: the style, type and security checks and all tests. On main, if
 # they pass, the Docker image is built, checked and pushed to Docker Hub. It holds only the code: no
 # model, data or passwords. The push needs two secrets in the repository's settings on GitHub:
 # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
@@ -87,7 +87,7 @@ jobs:
 
   docker:
     needs: [checks, tests]  # no image if one of them fails
-    if: github.ref == 'refs/heads/dev'  # other branches and pull requests only run the tests
+    if: github.ref == 'refs/heads/main'  # other branches and pull requests only run the tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
