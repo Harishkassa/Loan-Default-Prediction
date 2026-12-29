@@ -1,5 +1,5 @@
-# Runs on every push and pull request: the style, type and security checks, all tests and, if they
-# pass, a check that the Docker image can be built.
+# Runs on every push and pull request: the style, type and security checks and all tests. On dev, if
+# they pass, also a check that the Docker image can be built.
 #
 # GitHub has the public dataset and the model v1, but not what the notebooks saved. The tests that
 # need that are skipped here and the list of skipped tests says so. Run the full tests on your own
@@ -85,6 +85,7 @@ jobs:
 
   docker:
     needs: [checks, tests]  # no image if one of them fails
+    if: github.ref == 'refs/heads/dev'  # other branches and pull requests only run the tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
