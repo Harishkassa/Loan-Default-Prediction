@@ -1,0 +1,6 @@
+raw: data/raw/credit_risk_dataset.csv
+# The part of the training rows that chooses the threshold.
+validation_size: 0.3
+validation_seed: 32
+# The 80/20 test split is fixed in constants.py on purpose: the live model was trained with it, so
+# another split would put its training rows into the test.

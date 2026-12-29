@@ -1,7 +1,20 @@
 .vscode
 /notebooks/catboost_info
 __pycache__
-/data
-/artifacts
+# Only the public dataset and the first model are in Git. Everything else can contain customers.
+/data/*
+!/data/raw/
+/data/raw/*
+!/data/raw/credit_risk_dataset.csv
+/artifacts/*
+!/artifacts/bundles/
+/artifacts/bundles/*
+!/artifacts/bundles/v1/
 /reports
-/multiple_stage_notebooks/catboost_info
+.venv/
+*.egg-info/
+.pytest_cache/
+.env
+/pipeline
+/mlruns
+/backups

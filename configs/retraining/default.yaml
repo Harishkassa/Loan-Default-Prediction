@@ -1,0 +1,5 @@
+# Which of our own loans are used (docs/Loan_Default_Customer_Flow.md, section 9).
+after_months: 12  # since the loan started; defaults wait too
+min_loans: 1000  # fewer than this, or fewer defaults than below: none is used
+min_defaults: 100
+check_share: 0.2  # the newest ones only check the new model and never train it

@@ -1,0 +1,21 @@
+# Settings of the training pipeline (Hydra). Start it with: dvc repro
+#
+# Change a value in the files of these folders, then run dvc repro: only the steps that use the
+# value run again. The API does not read these files.
+defaults:
+  - data: default
+  - model: xgboost
+  - cost: default
+  - retraining: default
+  - promotion: default
+  - _self_
+  # No log files and no outputs folder for every run; DVC and MLflow keep the results.
+  - override hydra/job_logging: disabled
+  - override hydra/hydra_logging: disabled
+
+work: pipeline  # everything the pipeline makes; never artifacts/
+
+hydra:
+  output_subdir: null
+  run:
+    dir: .

@@ -1,0 +1,185 @@
+schema: '2.0'
+stages:
+  collect:
+    cmd: python -m loan_default.stages.collect
+    deps:
+    - path: src/loan_default/stages/collect.py
+      hash: md5
+      md5: d984f36a1dad08b7640e952c71dca284
+      size: 1396
+    - path: src/loan_default/training/own_loans.py
+      hash: md5
+      md5: cfaf7e7f5728290878e859b3708c588f
+      size: 1531
+    params:
+      configs/retraining/default.yaml:
+        after_months: 12
+        check_share: 0.2
+        min_defaults: 100
+        min_loans: 1000
+    outs:
+    - path: pipeline/new_loans.parquet
+      hash: md5
+      md5: 44acad41944b1fdd703c9eddafbe7783
+      size: 6024
+  split:
+    cmd: python -m loan_default.stages.split
+    deps:
+    - path: data/raw/credit_risk_dataset.csv
+      hash: md5
+      md5: f55e028c4bc9d2bd4e4e0976599a8994
+      size: 1740274
+    - path: pipeline/new_loans.parquet
+      hash: md5
+      md5: 44acad41944b1fdd703c9eddafbe7783
+      size: 6024
+    - path: src/loan_default/data/ingest.py
+      hash: md5
+      md5: cf1005d69050eef0aa6335e7d417c30c
+      size: 1034
+    - path: src/loan_default/data/split.py
+      hash: md5
+      md5: f7053d35e22ae015153e29079aec76c6
+      size: 1239
+    - path: src/loan_default/stages/split.py
+      hash: md5
+      md5: e322dbd85e0fe976989b3535bda60cf9
+      size: 1208
+    params:
+      configs/data/default.yaml:
+        raw: data/raw/credit_risk_dataset.csv
+        validation_seed: 32
+        validation_size: 0.3
+      configs/retraining/default.yaml:
+        after_months: 12
+        check_share: 0.2
+        min_defaults: 100
+        min_loans: 1000
+    outs:
+    - path: pipeline/new_check.parquet
+      hash: md5
+      md5: 44acad41944b1fdd703c9eddafbe7783
+      size: 6024
+    - path: pipeline/test.parquet
+      hash: md5
+      md5: 124b9ee90c9b1b55c45441ca42c63b02
+      size: 69717
+    - path: pipeline/train.parquet
+      hash: md5
+      md5: 0e0c55567f2b18f8c640a1b91e97e6b0
+      size: 243339
+  prepare:
+    cmd: python -m loan_default.stages.prepare
+    deps:
+    - path: pipeline/train.parquet
+      hash: md5
+      md5: 0e0c55567f2b18f8c640a1b91e97e6b0
+      size: 243339
+    - path: src/loan_default/cleaning.py
+      hash: md5
+      md5: 06be34c10b5ac5b99b6b1093b8489836
+      size: 4366
+    - path: src/loan_default/ml/encoding.py
+      hash: md5
+      md5: 1d174082be674c0a759185537a4435ac
+      size: 3352
+    - path: src/loan_default/ml/features.py
+      hash: md5
+      md5: 07a0fe6649daa841fa28ea051f0e8c82
+      size: 1856
+    - path: src/loan_default/stages/prepare.py
+      hash: md5
+      md5: f54110f0c468f9d1cd4f2322d3196d26
+      size: 1371
+    params:
+      configs/data/default.yaml:
+        raw: data/raw/credit_risk_dataset.csv
+        validation_seed: 32
+        validation_size: 0.3
+    outs:
+    - path: pipeline/prepared
+      hash: md5
+      md5: 74271abbad227a01d3a4f54b2356d642.dir
+      size: 2057821
+      nfiles: 4
+  train:
+    cmd: python -m loan_default.stages.train
+    deps:
+    - path: pipeline/prepared
+      hash: md5
+      md5: 74271abbad227a01d3a4f54b2356d642.dir
+      size: 2057821
+      nfiles: 4
+    - path: src/loan_default/stages/train.py
+      hash: md5
+      md5: c51eab4cf07341fa8918fe9ac9229e39
+      size: 2108
+    - path: src/loan_default/training/threshold.py
+      hash: md5
+      md5: 8783710db7fe44a7744d6e1ec3016eb0
+      size: 890
+    - path: src/loan_default/training/train.py
+      hash: md5
+      md5: 699facc8907c7c3f14d2787606ec95fd
+      size: 233
+    params:
+      configs/cost/default.yaml:
+        missed_defaulter: 378
+        wrongly_rejected: 316
+      configs/model/xgboost.yaml:
+        eval_metric: logloss
+        learning_rate: 0.1
+        max_depth: 8
+        n_estimators: 100
+        random_state: 42
+        reg_lambda: 1
+        scale_pos_weight: 2
+    outs:
+    - path: pipeline/candidate
+      hash: md5
+      md5: d02efc3126a1e40e3cef3e3424200bb1.dir
+      size: 2204555
+      nfiles: 4
+  evaluate:
+    cmd: python -m loan_default.stages.evaluate
+    deps:
+    - path: configs/live_model.txt
+      hash: md5
+      md5: 4f98f59e877ecb84ff75ef0fab45bac5
+      size: 3
+    - path: pipeline/candidate
+      hash: md5
+      md5: d02efc3126a1e40e3cef3e3424200bb1.dir
+      size: 2204555
+      nfiles: 4
+    - path: pipeline/new_check.parquet
+      hash: md5
+      md5: 44acad41944b1fdd703c9eddafbe7783
+      size: 6024
+    - path: pipeline/test.parquet
+      hash: md5
+      md5: 124b9ee90c9b1b55c45441ca42c63b02
+      size: 69717
+    - path: src/loan_default/stages/evaluate.py
+      hash: md5
+      md5: 6fe7b0711fdef07747582ea7a7149a51
+      size: 3348
+    - path: src/loan_default/training/evaluate.py
+      hash: md5
+      md5: 03d7bc52d4623fe6a792a813950fba0a
+      size: 2188
+    - path: src/loan_default/training/promote.py
+      hash: md5
+      md5: 0b1744041aa26f4c07e54dd7e67ca4f9
+      size: 3075
+    params:
+      configs/cost/default.yaml:
+        missed_defaulter: 378
+        wrongly_rejected: 316
+      configs/promotion/default.yaml:
+        max_fairness_gap: 0.1
+    outs:
+    - path: pipeline/report.json
+      hash: md5
+      md5: d81b9b9d37917a76350517702424b78c
+      size: 1073

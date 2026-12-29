@@ -1,0 +1,198 @@
+[1mdiff --git a/notebooks/01_data_understanding.ipynb b/notebooks/01_data_understanding.ipynb[m
+[1mdeleted file mode 100644[m
+[1mindex 650c791..0000000[m
+[1m--- a/notebooks/01_data_understanding.ipynb[m
+[1m+++ /dev/null[m
+[36m@@ -1,1316 +0,0 @@[m
+[31m-{[m
+[31m- "cells": [[m
+[31m-  {[m
+[31m-   "cell_type": "markdown",[m
+[31m-   "metadata": {},[m
+[31m-   "source": [[m
+[31m-    "## Industry rule for this stage\n",[m
+[31m-    "\n",[m
+[31m-    "**Rule:** never modify or overwrite the raw source file. Load it read-only, explore it, and save any output under a new filename in `data/processed/` — the original raw CSV must always remain byte-identical so any stage can be re-run from scratch.\n"[m
+[31m-   ][m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "code",[m
+[31m-   "execution_count": null,[m
+[31m-   "id": "e261fb4f",[m
+[31m-   "metadata": {},[m
+[31m-   "outputs": [],[m
+[31m-   "source": [[m
+[31m-    "import sys\n",[m
+[31m-    "sys.path.append(\"../\")\n",[m
+[31m-    "\n",[m
+[31m-    "from notebooks import *"[m
+[31m-   ][m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "code",[m
+[31m-   "execution_count": null,[m
+[31m-   "id": "6cbf72dc",[m
+[31m-   "metadata": {},[m
+[31m-   "outputs": [],[m
+[31m-   "source": [[m
+[31m-    "# load dataset\n",[m
+[31m-    "df = pd.read_csv(\"../data/raw/credit_risk_dataset.csv\")"[m
+[31m-   ][m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "markdown",[m
+[31m-   "id": "2b04e747",[m
+[31m-   "metadata": {},[m
+[31m-   "source": [[m
+[31m-    "# Check Point 1 - Data Understanding"[m
+[31m-   ][m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "markdown",[m
+[31m-   "id": "116b5ef4",[m
+[31m-   "metadata": {},[m
+[31m-   "source": [[m
+[31m-    "## Dataframe head"[m
+[31m-   ][m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "code",[m
+[31m-   "execution_count": 4,[m
+[31m-   "id": "5291cf50",[m
+[31m-   "metadata": {},[m
+[31m-   "outputs": [[m
+[31m-    {[m
+[31m-     "data": {[m
+[31m-      "text/html": [[m
+[31m-       "<div>\n",[m
+[31m-       "<style scoped>\n",[m
+[31m-       "    .dataframe tbody tr th:only-of-type {\n",[m
+[31m-       "        vertical-align: middle;\n",[m
+[31m-       "    }\n",[m
+[31m-       "\n",[m
+[31m-       "    .dataframe tbody tr th {\n",[m
+[31m-       "        vertical-align: top;\n",[m
+[31m-       "    }\n",[m
+[31m-       "\n",[m
+[31m-       "    .dataframe thead th {\n",[m
+[31m-       "        text-align: right;\n",[m
+[31m-       "    }\n",[m
+[31m-       "</style>\n",[m
+[31m-       "<table border=\"1\" class=\"dataframe\">\n",[m
+[31m-       "  <thead>\n",[m
+[31m-       "    <tr style=\"text-align: right;\">\n",[m
+[31m-       "      <th></th>\n",[m
+[31m-       "      <th>person_age</th>\n",[m
+[31m-       "      <th>person_income</th>\n",[m
+[31m-       "      <th>person_home_ownership</th>\n",[m
+[31m-       "      <th>person_emp_length</th>\n",[m
+[31m-       "      <th>loan_intent</th>\n",[m
+[31m-       "      <th>loan_grade</th>\n",[m
+[31m-       "      <th>loan_amnt</th>\n",[m
+[31m-       "      <th>loan_int_rate</th>\n",[m
+[31m-       "      <th>loan_status</th>\n",[m
+[31m-       "      <th>loan_percent_income</th>\n",[m
+[31m-       "      <th>cb_person_default_on_file</th>\n",[m
+[31m-       "      <th>cb_person_cred_hist_length</th>\n",[m
+[31m-       "    </tr>\n",[m
+[31m-       "  </thead>\n",[m
+[31m-       "  <tbody>\n",[m
+[31m-       "    <tr>\n",[m
+[31m-       "      <th>0</th>\n",[m
+[31m-       "      <td>22</td>\n",[m
+[31m-       "      <td>59000</td>\n",[m
+[31m-       "      <td>RENT</td>\n",[m
+[31m-       "      <td>123.0</td>\n",[m
+[31m-       "      <td>PERSONAL</td>\n",[m
+[31m-       "      <td>D</td>\n",[m
+[31m-       "      <td>35000</td>\n",[m
+[31m-       "      <td>16.02</td>\n",[m
+[31m-       "      <td>1</td>\n",[m
+[31m-       "      <td>0.59</td>\n",[m
+[31m-       "      <td>Y</td>\n",[m
+[31m-       "      <td>3</td>\n",[m
+[31m-       "    </tr>\n",[m
+[31m-       "    <tr>\n",[m
+[31m-       "      <th>1</th>\n",[m
+[31m-       "      <td>21</td>\n",[m
+[31m-       "      <td>9600</td>\n",[m
+[31m-       "      <td>OWN</td>\n",[m
+[31m-       "      <td>5.0</td>\n",[m
+[31m-       "      <td>EDUCATION</td>\n",[m
+[31m-       "      <td>B</td>\n",[m
+[31m-       "      <td>1000</td>\n",[m
+[31m-       "      <td>11.14</td>\n",[m
+[31m-       "      <td>0</td>\n",[m
+[31m-       "      <td>0.10</td>\n",[m
+[31m-       "      <td>N</td>\n",[m
+[31m-       "      <td>2</td>\n",[m
+[31m-       "    </tr>\n",[m
+[31m-       "    <tr>\n",[m
+[31m-       "      <th>2</th>\n",[m
+[31m-       "      <td>25</td>\n",[m
+[31m-       "      <td>9600</td>\n",[m
+[31m-       "      <td>MORTGAGE</td>\n",[m
+[31m-       "      <td>1.0</td>\n",[m
+[31m-       "      <td>MEDICAL</td>\n",[m
+[31m-       "      <td>C</td>\n",[m
+[31m-       "      <td>5500</td>\n",[m
+[31m-       "      <td>12.87</td>\n",[m
+[31m-       "      <td>1</td>\n",[m
+[31m-       "      <td>0.57</td>\n",[m
+[31m-       "      <td>N</td>\n",[m
+[31m-       "      <td>3</td>\n",[m
+[31m-       "    </tr>\n",[m
+[31m-       "    <tr>\n",[m
+[31m-       "      <th>3</th>\n",[m
+[31m-       "      <td>23</td>\n",[m
+[31m-       "      <td>65500</td>\n",[m
+[31m-       "      <td>RENT</td>\n",[m
+[31m-       "      <td>4.0</td>\n",[m
+[31m-       "      <td>MEDICAL</td>\n",[m
+[31m-       "      <td>C</td>\n",[m
+[31m-       "      <td>35000</td>\n",[m
+[31m-       "      <td>15.23</td>\n",[m
+[31m-       "      <td>1</td>\n",[m
+[31m-       "      <td>0.53</td>\n",[m
+[31m-       "      <td>N</td>\n",[m
+[31m-       "      <td>2</td>\n",[m
+[31m-       "    </tr>\n",[m
+[31m-       "    <tr>\n",[m
+[31m-       "      <th>4</th>\n",[m
+[31m-       "      <td>24</td>\n",[m
+[31m-       "      <td>54400</td>\n",[m
+[31m-       "      <td>RENT</td>\n",[m
+[31m-       "      <td>8.0</td>\n",[m
+[31m-       "      <td>MEDICAL</td>\n",[m
+[31m-       "      <td>C</td>\n",[m
+[31m-       "      <td>35000</td>\n",[m
+[31m-       "      <td>14.27</td>\n",[m
+[31m-       "      <td>1</td>\n",[m
+[31m-       "      <td>0.55</td>\n",[m
+[31m-       "      <td>Y</td>\n",[m
+[31m-       "      <td>4</td>\n",[m
+[31m-       "    </tr>\n",[m
+[31m-       "  </tbody>\n",[m
+[31m-       "</table>\n",[m
+[31m-       "</div>"[m
+[31m-      ],[m
+[31m-      "text/plain": [[m
+[31m-       "   person_age  person_income person_home_ownership  person_emp_length  \\\n",[m
+[31m-       "0          22          59000                  RENT              123.0   \n",[m
+[31m-       "1          21           9600                   OWN                5.0   \n",[m
+[31m-       "2          25           9600              MORTGAGE                1.0   \n",[m
+[31m-       "3          23          65500                  RENT                4.0   \n",[m
+[31m-       "4          24          54400                  RENT                8.0   \n",[m
+[31m-       "\n",[m
+[31m-       "  loan_intent loan_grade  loan_amnt  loan_int_rate  loan_status  \\\n",[m
+[31m-       "0    PERSONAL          D      35000          16.02            1   \n",[m
+[31m-       "1   EDUCATION          B       1000          11.14            0   \n",[m
+[31m-       "2     MEDICAL          C       5500          12.87            1   \n",[m
+[31m-       "3     MEDICAL          C      35000          15.23            1   \n",[m
+[31m-       "4     MEDICAL          C      35000          14.27            1   \n",[m
+[31m-       "\n",[m
+[31m-       "   loan_percent_income cb_person_default_on_file  cb_person_cred_hist_length  \n",[m
+[31m-       "0                 0.59                         Y                           3  \n",[m
+[31m-       "1                 0.10                         N                           2  \n",[m
+[31m-       "2                 0.57                         N                           3  \n",[m
+[31m-       "3                 0.53                         N                           2  \
