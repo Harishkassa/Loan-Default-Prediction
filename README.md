@@ -16,9 +16,11 @@ The public dataset (`data/raw/credit_risk_dataset.csv`) and the first model (`ar
 
 ## Set up
 
-Needs Python 3.13, Docker Desktop and Windows (the commands are for PowerShell).
+Needs Git, Python 3.13, Docker Desktop and Windows (the commands are for PowerShell).
 
 ```powershell
+git clone https://github.com/Harishkassa/Loan-Default-Prediction.git
+cd Loan-Default-Prediction
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -c requirements.txt -e ".[api,database,queue,pipeline,dev]"
@@ -45,6 +47,16 @@ docker compose up -d --build
 ```
 
 The page opens at http://127.0.0.1:8080. This also starts the email worker, Redis, a daily backup and email alerts. Stop it with `docker compose down`; never add `-v`, which deletes the database.
+
+`--build` makes the app's image on your computer. To download the ready one from Docker Hub instead (every merge into `main` puts it there), put the owner's Docker Hub name in place of `<username>`:
+
+```powershell
+docker pull <username>/loan-default
+docker tag <username>/loan-default loan-default
+docker compose up -d
+```
+
+The image has only the code. The clone is still needed: it brings `compose.yaml`, `configs/` and the model.
 
 To work on the code, run the API without its container, at http://127.0.0.1:8000:
 
