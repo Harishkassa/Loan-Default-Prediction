@@ -48,11 +48,11 @@ docker compose up -d --build
 
 The page opens at http://127.0.0.1:8080. This also starts the email worker, Redis, a daily backup and email alerts. Stop it with `docker compose down`; never add `-v`, which deletes the database.
 
-`--build` makes the app's image on your computer. To download the ready one from Docker Hub instead (every merge into `main` puts it there), put the owner's Docker Hub name in place of `<username>`:
+`--build` makes the app's image on your computer. To download the ready one from [Docker Hub](https://hub.docker.com/r/harish0511/loan-default) instead (every merge into `main` puts it there):
 
 ```powershell
-docker pull <username>/loan-default
-docker tag <username>/loan-default loan-default
+docker pull harish0511/loan-default
+docker tag harish0511/loan-default loan-default
 docker compose up -d
 ```
 
