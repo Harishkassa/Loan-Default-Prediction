@@ -1,4 +1,4 @@
-"""Shared real data. Tests that use it are skipped where data/ is missing (it is git-ignored)."""
+"""Shared real data. Tests are skipped where it is missing: what the notebooks saved is not in Git."""
 from pathlib import Path
 
 import numpy as np

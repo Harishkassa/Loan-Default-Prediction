@@ -23,7 +23,7 @@ This file is the memory handed over from a long planning chat. Read it first, th
 3. Do not retrain the current model unless I ask.
 4. Archive instead of deleting. Never force-push.
 5. Do not start DVC, MLflow, Hydra, Docker, CI or cloud deployment until I say go. Build only the phase I name.
-6. `data\`, `artifacts\`, `reports\` are git-ignored on purpose (applicant data and models stay out of Git).
+6. `data\`, `artifacts\`, `reports\` are git-ignored on purpose. Only the public dataset `data\raw\credit_risk_dataset.csv` and bundle `v1` are in Git (my decision, 2026-12-29); real customers' data and later models never go in.
 
 ## 4. The current model (live files)
 

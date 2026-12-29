@@ -1,0 +1,68 @@
+{
+  "trained_at_utc": "2026-12-06T07:09:06.586395+00:00",
+  "parameters": {
+    "learning_rate": 0.1,
+    "max_depth": 8,
+    "n_estimators": 100,
+    "reg_lambda": 1,
+    "scale_pos_weight": 2
+  },
+  "cost_assumptions": {
+    "fn_cost": 378,
+    "fp_cost": 316
+  },
+  "validation_metrics": {
+    "roc_auc": 0.9449,
+    "pr_auc": 0.9004,
+    "brier_score": 0.0565,
+    "precision": 0.9622,
+    "recall": 0.7343,
+    "f1": 0.8329,
+    "accuracy": 0.9356,
+    "tn": 6030,
+    "fp": 49,
+    "fn": 452,
+    "tp": 1249,
+    "business_cost": 186340,
+    "cost_per_applicant": 23.95,
+    "n_rows": 7780
+  },
+  "holdout_metrics": {
+    "roc_auc": 0.9411,
+    "pr_auc": 0.8984,
+    "brier_score": 0.0557,
+    "precision": 0.9754,
+    "recall": 0.7257,
+    "f1": 0.8322,
+    "accuracy": 0.936,
+    "tn": 5040,
+    "fp": 26,
+    "fn": 389,
+    "tp": 1029,
+    "business_cost": 155258,
+    "cost_per_applicant": 23.94,
+    "n_rows": 6484
+  },
+  "source_sha256": {
+    "final_model.pkl": "380f99d89afe6e615f7364b6d20e0c06cac8fffeb690b093bac67e3c008b3c08",
+    "preprocessor_for_encoding.pkl": "8d72cace672df5b9dd7a61608d4cd6d7189eb588f7bd42d7e347802c6d13a681",
+    "credit_risk_dataset.csv": "07a70394593c1e25c968d129b7ac7dd0e959514a15115bdc5f5cc08e0ff7064a"
+  },
+  "version": "v1",
+  "threshold": 0.62,
+  "fingerprints": {
+    "model.pkl": "380f99d89afe6e615f7364b6d20e0c06cac8fffeb690b093bac67e3c008b3c08",
+    "encoder.pkl": "0ff672485edf685d15c00a9c7bd6b96723bab27ebda886834525db1fab6c4392",
+    "cleaner.pkl": "176906bed093fae691bec89e9452579a8aad25cf8d8c7f45c0ba2dc22150c81e"
+  },
+  "bundle_id": "14d753a51fa09b35",
+  "library_versions": {
+    "python": "3.13",
+    "scikit-learn": "1.7.0",
+    "xgboost": "3.2.0",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "joblib": "1.6.0"
+  }
+}

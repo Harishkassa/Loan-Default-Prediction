@@ -1,9 +1,9 @@
 # Runs on every push and pull request: the style, type and security checks, all tests and, if they
 # pass, a check that the Docker image can be built.
 #
-# GitHub has no data and no model (they stay out of Git). The way from a saved model to an answer is
-# tested with a small model made from invented people; the tests that need the real ones are skipped
-# here and the list of skipped tests says so. Run the full tests on your own computer too.
+# GitHub has the public dataset and the model v1, but not what the notebooks saved. The tests that
+# need that are skipped here and the list of skipped tests says so. Run the full tests on your own
+# computer too.
 # The passwords below are only for the empty test databases that live as long as the run.
 name: Tests
 

@@ -8,11 +8,11 @@ The score ranks the risk; it is not an exact probability. The rules and the reas
 
 | What | Where it goes |
 |---|---|
-| Passwords and settings | `.env` |
-| Raw data | `data/raw/credit_risk_dataset.csv` |
-| Model bundles | `artifacts/bundles/v1` |
+| Passwords and settings | `.env`, made from `.env.example` |
+| What the notebooks saved | `data/processed/`, `artifacts/` |
+| Models trained later, reports, backups | `artifacts/bundles/v2` and up, `pipeline/`, `mlruns/`, `reports/`, `backups/` |
 
-Without the last two the API does not start, and the tests that need them are skipped.
+The public dataset (`data/raw/credit_risk_dataset.csv`) and the first model (`artifacts/bundles/v1`) are in Git, so the app runs right after a clone. Later models learn from real customers and must stay out. Tests that need something missing are skipped.
 
 ## Set up
 
@@ -24,20 +24,10 @@ python -m venv .venv
 pip install -c requirements.txt -e ".[api,database,queue,pipeline,dev]"
 ```
 
-Make a file `.env` in this folder:
+Make your own `.env` and fill in the blanks; [.env.example](.env.example) explains each setting:
 
-```
-DB_HOST=127.0.0.1
-DB_PORT=5435
-DB_NAME=loan_default
-DB_USER=postgres
-DB_PASSWORD=<choose one>
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=<the address that sends the emails>
-SMTP_PASSWORD=<its app password>
-ALERT_EMAIL=<who is told when something breaks>
-BACKUP_DIR=<a folder, best on another disk>
+```powershell
+Copy-Item .env.example .env
 ```
 
 Then make the other secrets, the tables and the first admin:
