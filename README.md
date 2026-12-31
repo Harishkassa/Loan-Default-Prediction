@@ -4,6 +4,50 @@ A loan app: customers register, apply for a loan and get an offer; the team revi
 
 The score ranks the risk; it is not an exact probability. The rules and the reasons for them are in [Loan_Default_Customer_Flow.md](docs/Loan_Default_Customer_Flow.md).
 
+## Demo
+
+A customer registers, applies, accepts the offer and receives the money (with voice and subtitles):
+
+https://github.com/user-attachments/assets/8778600e-612e-4773-bafe-0455aabe6264
+
+<details>
+<summary>Six more short videos</summary>
+
+**The model rejects a risky application**
+
+https://github.com/user-attachments/assets/c4012427-3174-4b06-a926-83164011106e
+
+**The team reviews a customer with a high income**
+
+https://github.com/user-attachments/assets/46e5d896-75b1-4dea-af53-640c575a3a4d
+
+**The team records that a loan is repaid**
+
+https://github.com/user-attachments/assets/4e370cbc-becb-4c5b-a967-8d7408f2d867
+
+**An admin manages accounts and sees the history**
+
+https://github.com/user-attachments/assets/5e464bcf-606a-4533-aa43-b69f30d8a862
+
+**A customer sets a new password**
+
+https://github.com/user-attachments/assets/bc43423b-7a1b-4519-96c8-d079bcb36936
+
+**The page on a phone**
+
+https://github.com/user-attachments/assets/341bb687-5179-4bdf-a327-70a731d0db20
+
+</details>
+
+| | |
+|---|---|
+| **Apply for a loan**<br><img src="docs/images/apply.png" alt="Loan application form" width="400"> | **The offer**<br><img src="docs/images/offer.png" alt="Approved loan with the buttons to accept or decline" width="400"> |
+| **The loan has started**<br><img src="docs/images/loan_running.png" alt="Running loan" width="400"> | **Rejected by the model**<br><img src="docs/images/rejected.png" alt="Rejected application with the day to apply again" width="400"> |
+| **The team decides on special cases**<br><img src="docs/images/team_review.png" alt="Application in the team's review" width="400"> | **The team records how a loan ended**<br><img src="docs/images/record_result.png" alt="Form to record that a loan is repaid" width="400"> |
+| **Who did what, and when**<br><img src="docs/images/history.png" alt="History page of the admin" width="400"> | **On a phone**<br><img src="docs/images/phone.png" alt="Loan offer on a phone" width="200"> |
+
+The app and the model are real; the people are invented. The clock was moved to skip the two days until the money is ready, and the email codes were read from the app instead of a mailbox.
+
 ## Not in Git
 
 | What | Where it goes |
