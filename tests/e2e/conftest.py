@@ -9,10 +9,11 @@ Then:
 Everything is real except three things: the emails are kept in a list instead of being sent, the
 people are invented, and the clock of the app and the browser jumps over the two days until the
 money is ready.
+RUN_E2E = "voice" makes the videos with voice and subtitles instead: see narrate.py.
+
 The app's own database and Redis are never used: two containers are started here and removed again.
 """
 import os
-import re
 import socket
 import subprocess
 import threading
@@ -23,11 +24,12 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / "reports" / "e2e"  # ignored by Git
-PASSWORD = "made-up password"
 DB_PORT, REDIS_PORT = "5544", "6391"
 
-if os.environ.get("RUN_E2E") != "on":
+MODE = os.environ.get("RUN_E2E")  # "on", or "voice" for the videos with voice (narrate.py)
+if MODE in ("on", "voice"):
+    from recorder import OUTPUT, PASSWORD, POINTER, Recorder, VoicedRecorder
+else:
     collect_ignore_glob = ["test_*.py"]
 
 
@@ -140,70 +142,9 @@ def browser():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome", slow_mo=250)
+        browser = playwright.chromium.launch(channel="chrome", slow_mo=0 if MODE == "voice" else 250)
         yield browser
         browser.close()
-
-
-class Recorder:
-    """One recorded browser window, with short names for what a person does on the page."""
-
-    def __init__(self, page, name, mails, clock):
-        self.page, self.name, self.mails, self.clock, self.count = page, name, mails, clock, 0
-
-    def days_later(self, days):
-        """Jump over some days, for the app and for the browser."""
-        self.clock.ahead += timedelta(days=days)
-        self.page.clock.set_fixed_time(self.clock.now())
-
-    def shot(self, what):
-        """Take a screenshot of the whole page. The pauses make the video easy to follow."""
-        self.count += 1
-        self.page.wait_for_timeout(700)
-        folder = OUTPUT / "screenshots"
-        # A question darkens only the visible part, so then only that part is taken.
-        asked = self.page.locator("dialog[open]").count() > 0
-        self.page.screenshot(path=folder / f"{self.name}_{self.count:02}_{what}.png", full_page=not asked)
-        self.page.wait_for_timeout(700)
-
-    def write(self, label, text):
-        box = self.page.get_by_label(label, exact=True)
-        box.fill("")
-        box.press_sequentially(str(text), delay=35)
-
-    def pick(self, label, option):
-        self.page.get_by_label(label, exact=True).select_option(label=option)
-
-    def tick(self, label):
-        self.page.get_by_label(label, exact=True).check()
-
-    def click(self, text):
-        self.page.locator("main").get_by_role("button", name=text, exact=True).click()
-
-    def menu(self, text):
-        self.page.locator("nav").get_by_role("button", name=text, exact=True).click()
-
-    def confirm(self, text):
-        self.page.locator("dialog").get_by_role("button", name=text, exact=True).click()
-
-    def sees(self, text):
-        from playwright.sync_api import expect
-
-        expect(self.page.get_by_text(text).first).to_be_visible(timeout=10_000)
-
-    def log_in(self, name, password=PASSWORD):
-        self.write("Email or customer ID", name)
-        self.write("Password", password)
-        self.click("Log in")
-        self.page.get_by_role("button", name="Log out").wait_for()
-
-    def log_out(self):
-        self.page.locator("header").get_by_role("button", name="Log out").click()
-        self.sees("You are logged out.")
-
-    def code(self):
-        """The code in the newest email. Real customers read it in their mailbox."""
-        return re.search(r"code is (\S+)\. ", self.mails[-1][2]).group(1)
 
 
 @pytest.fixture
@@ -211,26 +152,34 @@ def record(browser, address, mails, clock, tmp_path):
     """Open a recorded window: record("01_name"). The video is saved when the test ends."""
     windows, errors = [], []
 
-    def run(name, width=1280, height=800, **options):
-        size = {"width": width, "height": height}
-        context = browser.new_context(
-            viewport=size, record_video_dir=tmp_path, record_video_size=size, locale="en-IN", **options
-        )
+    def run(name, phone=False):
+        size = {"width": 390, "height": 844} if phone else {"width": 1280, "height": 800}
+        options = {"is_mobile": True, "has_touch": True} if phone else {}
+        if MODE == "voice":  # 1920 x 972 sharp points; the subtitles have the 108 lines below
+            size = {"width": 390, "height": 648} if phone else {"width": 1280, "height": 648}
+            options |= {"device_scale_factor": 1.5}
+        else:
+            options |= {"record_video_dir": tmp_path, "record_video_size": size}
+        context = browser.new_context(viewport=size, locale="en-IN", **options)
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
-        windows.append((context, page, name))
         if clock.ahead:
             page.clock.set_fixed_time(clock.now())
+        if MODE == "voice":
+            page.add_init_script(POINTER)
         page.goto(address)
-        return Recorder(page, name, mails, clock)
+        page.get_by_role("button", name="Forgot password?").wait_for()
+        me = (VoicedRecorder if MODE == "voice" else Recorder)(page, name, mails, clock)
+        windows.append(me)
+        me.start()
+        return me
 
     for part in ("screenshots", "videos"):
         (OUTPUT / part).mkdir(parents=True, exist_ok=True)
     yield run
-    for context, page, name in windows:
-        page.wait_for_timeout(800)
-        context.close()
-        page.video.save_as(OUTPUT / "videos" / f"{name}.webm")
+    for me in windows:
+        me.finish()
+        me.page.context.close()
+        if MODE == "on":
+            me.page.video.save_as(OUTPUT / "videos" / f"{me.name}.webm")
     assert errors == [], "The page had errors"
-
-
