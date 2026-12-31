@@ -471,8 +471,12 @@ function resetPage() {
     field("Your registered email", "email", { type: "email", autocomplete: "username", value: resetEmail || null }),
     field("Code from the email", "code", { autocomplete: "one-time-code" }, "Like ABCD-2345"),
     newPasswordField("New password", "new_password"),
+    field("Confirm new password", "confirm_password", { type: "password", autocomplete: "new-password" }),
   ], [
-    ["Change password", async (values) => {
+    ["Change password", async ({ confirm_password, ...values }) => {
+      if (confirm_password !== values.new_password) {
+        throw new Problem([{ field: "confirm_password", message: "The two passwords do not match" }]);
+      }
       await api("POST", "/reset-password", values);
       resetEmail = "";
       await show("login", "Your password is changed. Please log in.");
