@@ -7,7 +7,8 @@ Then:
     $env:RUN_E2E = "on"; pytest tests/e2e
 
 Everything is real except three things: the emails are kept in a list instead of being sent, the
-people are invented, and the two days until the money is ready are skipped in the database.
+people are invented, and the clock of the app and the browser jumps over the two days until the
+money is ready.
 The app's own database and Redis are never used: two containers are started here and removed again.
 """
 import os
@@ -16,6 +17,7 @@ import socket
 import subprocess
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -72,6 +74,20 @@ def mails():
     return []
 
 
+class Clock:
+    """The real time, plus the days that were jumped over. It is never set back."""
+
+    ahead = timedelta(0)
+
+    def now(self):
+        return datetime.now(timezone.utc) + self.ahead
+
+
+@pytest.fixture(scope="session")
+def clock():
+    return Clock()
+
+
 @pytest.fixture(scope="session")
 def engine(services):
     from alembic import command
@@ -86,16 +102,18 @@ def engine(services):
 
 
 @pytest.fixture(scope="session")
-def address(engine, mails):
+def address(engine, mails, clock):
     """The app itself with the live model, on a free port. Returns its address."""
     import uvicorn
 
+    from loan_default.api.deps import get_now
     from loan_default.api.main import create_app
 
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     app = create_app(send_mail=lambda *mail: mails.append(mail))
+    app.dependency_overrides[get_now] = clock.now
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -108,8 +126,6 @@ def address(engine, mails):
 @pytest.fixture(scope="session")
 def staff(engine):
     """A team member and an admin, made the way scripts/create_admin.py makes them."""
-    from datetime import datetime, timezone
-
     from sqlalchemy.orm import Session
 
     from loan_default.services.accounts import create_staff_account
@@ -132,8 +148,13 @@ def browser():
 class Recorder:
     """One recorded browser window, with short names for what a person does on the page."""
 
-    def __init__(self, page, name, mails):
-        self.page, self.name, self.mails, self.count = page, name, mails, 0
+    def __init__(self, page, name, mails, clock):
+        self.page, self.name, self.mails, self.clock, self.count = page, name, mails, clock, 0
+
+    def days_later(self, days):
+        """Jump over some days, for the app and for the browser."""
+        self.clock.ahead += timedelta(days=days)
+        self.page.clock.set_fixed_time(self.clock.now())
 
     def shot(self, what):
         """Take a screenshot of the whole page. The pauses make the video easy to follow."""
@@ -186,7 +207,7 @@ class Recorder:
 
 
 @pytest.fixture
-def record(browser, address, mails, tmp_path):
+def record(browser, address, mails, clock, tmp_path):
     """Open a recorded window: record("01_name"). The video is saved when the test ends."""
     windows, errors = [], []
 
@@ -198,8 +219,10 @@ def record(browser, address, mails, tmp_path):
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
         windows.append((context, page, name))
+        if clock.ahead:
+            page.clock.set_fixed_time(clock.now())
         page.goto(address)
-        return Recorder(page, name, mails)
+        return Recorder(page, name, mails, clock)
 
     for part in ("screenshots", "videos"):
         (OUTPUT / part).mkdir(parents=True, exist_ok=True)

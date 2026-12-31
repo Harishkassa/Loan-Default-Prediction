@@ -32,7 +32,7 @@ def fill_in_loan(me, amount, purpose, months, cibil):
     me.write("CIBIL score", cibil)
 
 
-def test_customer_registers_and_gets_a_loan(record, engine):
+def test_customer_registers_and_gets_a_loan(record):
     me = record("01_customer_gets_a_loan")
     me.sees("Simple loans, clear terms")
     me.shot("first_page")
@@ -74,15 +74,11 @@ def test_customer_registers_and_gets_a_loan(record, engine):
     me.sees("Preparing your money")
     me.shot("preparing_the_money")
 
-    # The money is ready two days after accepting. Those two days pass here.
-    with engine.begin() as connection:
-        changed = connection.execute(text(
-            "UPDATE loan_applications SET applied_at = applied_at - interval '2 days',"
-            " decided_at = decided_at - interval '2 days', accepted_at = accepted_at - interval '2 days'"
-            " WHERE status = 'accepted'"
-        ))
-    assert changed.rowcount == 1
-    me.page.reload()
+    # Two days later the customer comes back. The old login has ended by then.
+    me.log_out()
+    me.days_later(2)
+    me.log_in("asha@example.com")
+    me.menu("My loans")
     me.sees("Money ready")
     me.shot("money_ready")
     me.click("Receive ₹80,000")
