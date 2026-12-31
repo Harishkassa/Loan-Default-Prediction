@@ -36,7 +36,7 @@ from loan_default.services.loan_rules import (
 
 
 class RulesResponse(BaseModel):
-    """The numbers the web page shows, so they are typed only once: in constants.py."""
+    """The numbers the web page shows, so they are never typed in the page itself."""
 
     min_age: int = MIN_APPLICANT_AGE
     min_password: int = MIN_PASSWORD

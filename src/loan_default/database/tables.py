@@ -1,7 +1,7 @@
 """The tables. Rules and reasons: docs/Loan_Default_Customer_Flow.md, sections 3 and 4.
 
 The database refuses values that can never be right (a second open loan, an unknown status).
-Rules that need a calculation, such as the loan limit, belong to the loan rules (step 8).
+Rules that need a calculation, such as the loan limit, are in services/loan_rules.py.
 """
 from datetime import date, datetime
 

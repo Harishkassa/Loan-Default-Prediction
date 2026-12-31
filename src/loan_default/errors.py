@@ -35,4 +35,4 @@ class NotAllowedError(LoanDefaultError):
 
 
 class NotFoundError(NotAllowedError):
-    """There is no application with this number."""
+    """There is no such application, loan or account."""

@@ -1,4 +1,4 @@
-"""Fixed values in one place, copied from the notebooks and the saved model files."""
+"""Fixed values in one place: the model's, copied from the notebooks and model files, and the loan rules."""
 from typing import Literal, get_args
 
 # --- Applicant input -------------------------------------------------------

@@ -26,7 +26,7 @@ def test_settings_are_read_and_password_is_hidden(env_file):
 
 
 def test_environment_variable_wins(env_file, monkeypatch):
-    monkeypatch.setenv("DB_HOST", "database")  # as Docker will do
+    monkeypatch.setenv("DB_HOST", "database")  # as Docker does
     assert database_url(env_file()).host == "database"
 
 

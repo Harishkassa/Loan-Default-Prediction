@@ -80,7 +80,7 @@ class Applicant(BaseModel):
     Credit_history_length: int = Field(gt=0)
     loan_reference: str | None = Field(
         default=None,
-        description="Used to match the real outcome later. Never a name or phone number.",
+        description="Your own reference. Not used or saved. Never a name or phone number.",
     )
 
     @field_validator("Employment_length")

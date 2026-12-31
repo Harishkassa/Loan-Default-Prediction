@@ -96,9 +96,10 @@ def approval_check(applications: pd.DataFrame) -> dict:
 
 
 def applications_between(session: Session, start: date, end: date) -> pd.DataFrame:
-    """All applications from the app in [start, end), also rejected ones, as the customer made them.
+    """All applications from the app in [start, end), also rejected ones, with the amount that was asked for.
 
-    What the customer did not have, such as a rating without a CIBIL score, stays blank here.
+    Loan_percent_income is that of the amount offered or tried. A rating without a CIBIL score stays
+    blank, unless the team gave one.
     """
     rows = session.scalars(
         select(LoanApplication).where(
